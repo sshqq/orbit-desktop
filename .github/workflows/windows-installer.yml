@@ -1,0 +1,104 @@
+name: Windows installer.
+
+# Started by hand: Actions -> Windows installer. -> Run workflow.
+#
+# Packs Orbit.exe from a finished "Windows." run, so nothing is compiled here.
+# Then installs, starts and uninstalls it on the runner.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: 'ID of the "Windows." run to take Orbit.exe from'
+        required: true
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+
+  installer:
+    name: Installer x64
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Clone.
+        uses: actions/checkout@v7
+
+      - name: Submodule with the DirectX compiler.
+        run: git submodule update --init --depth=1 cmake
+
+      - name: Download Orbit.exe.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          gh run download $env:RUN -R $env:GITHUB_REPOSITORY -n Orbit-windows-x64 -D release
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory release\modules\x64\d3d | Out-Null
+          Copy-Item cmake\win_directx_helper\modules\x64\d3d\d3dcompiler_47.dll release\modules\x64\d3d
+
+      - name: Build the installer.
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          $version = (Select-String -Path Telegram\build\version -Pattern '^AppVersionStr\s+(\S+)').Matches[0].Groups[1].Value
+          & $iscc "/dMyAppVersion=$version" "/dMyAppVersionFull=$version" "/dReleasePath=$PWD\release" /dMyBuildTarget=win64 /dUnsignedSetup /dWithoutUpdater Telegram\build\setup.iss
+          if ($LASTEXITCODE) { exit 1 }
+          Get-ChildItem release\orbit-setup-*.exe | Get-FileHash | Format-List
+
+      - name: Install, start and uninstall.
+        run: |
+          $app = "$env:APPDATA\Orbit Desktop"
+          $link = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Orbit Desktop\Orbit.lnk"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8638F7EF-97D0-4873-B88E-258A1D1D7BBE}_is1'
+          New-Item -ItemType Directory check | Out-Null
+          $setup = (Get-ChildItem release\orbit-setup-*.exe).FullName
+          $p = Start-Process $setup '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LANG=ua /TASKS=desktopicon' -Wait -PassThru
+          "Setup exit code $($p.ExitCode)"
+          if ($p.ExitCode) { exit 1 }
+          foreach ($path in "$app\Orbit.exe", "$app\modules\x64\d3d\d3dcompiler_47.dll", $link, "$env:USERPROFILE\Desktop\Orbit.lnk", $key) {
+            if (-not (Test-Path $path)) { "Missing: $path"; exit 1 }
+          }
+          Get-ItemProperty $key | Format-List DisplayName, DisplayVersion, Publisher, InstallLocation
+
+          $orbit = Start-Process "$app\Orbit.exe" -PassThru
+          Start-Sleep 25
+          if ($orbit.HasExited) { "Orbit stopped with code $($orbit.ExitCode)"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [System.Windows.Forms.SystemInformation]::VirtualScreen
+          $image = New-Object System.Drawing.Bitmap $size.Width, $size.Height
+          [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($size.Location, [System.Drawing.Point]::Empty, $size.Size)
+          $image.Save("$PWD\check\started.png")
+          Copy-Item "$app\log.txt" check\log.txt
+          Stop-Process -Id $orbit.Id
+          Start-Sleep 3
+
+          $p = Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          "Uninstall exit code $($p.ExitCode)"
+          Start-Sleep 5
+          foreach ($path in "$app\Orbit.exe", $link, "$env:USERPROFILE\Desktop\Orbit.lnk", $key) {
+            if (Test-Path $path) { "Left after uninstall: $path"; exit 1 }
+          }
+
+      - name: Upload the check results.
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: check
+          path: check
+
+      - name: Upload the installer.
+        uses: actions/upload-artifact@v7
+        with:
+          name: Orbit-windows-x64-setup
+          path: release\orbit-setup-*.exe
+          if-no-files-found: error
