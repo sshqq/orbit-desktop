@@ -48,6 +48,8 @@ grade: stable
 links:
   website:
     - https://getorbit.click/
+  source-code:
+    - https://github.com/sshqq/orbit-desktop
 apps:
   {name}:
     command: usr/bin/{name}
