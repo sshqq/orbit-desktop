@@ -101,7 +101,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
-constexpr auto kBotManagerUsername = "BotFather"_cs;
+constexpr auto kBotManagerUsername = "BotMaster"_cs;
 constexpr auto kWelcomePreviewLength = 8;
 
 [[nodiscard]] auto ToPositiveNumberString() {

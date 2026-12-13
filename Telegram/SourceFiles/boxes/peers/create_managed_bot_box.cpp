@@ -437,7 +437,7 @@ void CreateManagedBotBox(
 				const auto premiumLimit = limits.botsCreatePremium();
 				const auto current = premium ? premiumLimit : defaultLimit;
 				const auto bot = tr::link(
-					u"@BotFather"_q,
+					u"@BotMaster"_q,
 					u"https://getorbit.click/botfather?start=deletebot"_q);
 				if (premium || !premiumPossible) {
 					using WeakToast = base::weak_ptr<Ui::Toast::Instance>;

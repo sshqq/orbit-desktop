@@ -90,21 +90,33 @@ jobs:
       - name: Install ATL for the pinned toolset.
         shell: pwsh
         run: |
-          $exe = Join-Path $env:RUNNER_TEMP 'vs_buildtools.exe'
-          Invoke-WebRequest -Uri https://aka.ms/vs/18/stable/vs_buildtools.exe -OutFile $exe
-          $p = Start-Process -FilePath $exe -Wait -PassThru -ArgumentList `
-            '--quiet','--wait','--norestart','--nocache', `
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -latest -products * -prerelease -property installationPath
+          if (-not $vs) { throw 'Visual Studio not found.' }
+          echo "Visual Studio: $vs"
+          echo "VS_PATH=$vs" >> $env:GITHUB_ENV
+          $p = Start-Process -FilePath "$installer\setup.exe" -Wait -PassThru -ArgumentList `
+            'modify','--installPath',"`"$vs`"",'--quiet','--norestart','--nocache', `
             '--add','Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64', `
             '--add','Microsoft.VisualStudio.Component.VC.14.44.17.14.ATL'
-          Remove-Item $exe -Force -ErrorAction SilentlyContinue
+          echo "Installer exit code: $($p.ExitCode)"
           if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { exit $p.ExitCode }
+          $atl = Get-Item "$vs\VC\Tools\MSVC\14.44.*\atlmfc\include\atlbase.h"
+          if (-not $atl) { throw 'ATL for 14.44 is missing.' }
 
-      - uses: Eden-CI/msvc-dev-cmd@master
-        name: Native Tools Command Prompt.
-        with:
-          arch: x64
-          sdk: ${{ env.SDK }}
-          toolset: 14.44
+      - name: Native Tools Command Prompt.
+        shell: pwsh
+        run: |
+          $bat = "$env:VS_PATH\VC\Auxiliary\Build\vcvarsall.bat"
+          $lines = cmd /c "call `"$bat`" x64 $env:SDK -vcvars_ver=14.44 && set"
+          if ($LASTEXITCODE -ne 0) { echo $lines; exit 1 }
+          foreach ($line in $lines) {
+            $name, $value = $line -split '=', 2
+            if ($value -and [Environment]::GetEnvironmentVariable($name) -cne $value) {
+              "$name=$value" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+            }
+          }
+          echo ($lines | Select-String '^(VCToolsVersion|WindowsSDKVersion|Platform|VSINSTALLDIR)=')
 
       - name: NuGet sources.
         run: |
@@ -169,19 +181,19 @@ jobs:
           >%LibrariesPath%\cache_keys\_complete echo %CACHE_KEY%
 
       - name: Free up some disk space.
-        if: ${{ !cancelled() && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
+        if: ${{ !cancelled() && steps.libraries.outcome != 'skipped' && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
         shell: bash
         run: find $LibrariesPath '(' '(' ! '(' -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' ')' -type f ')' -o -empty ')' -delete
 
       - name: Save ThirdParty cache.
-        if: ${{ !cancelled() && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
+        if: ${{ !cancelled() && steps.libraries.outcome != 'skipped' && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
         uses: actions/cache/save@v6
         with:
           path: ${{ env.TBUILD }}\ThirdParty
           key: ${{ steps.cache-third-party.outputs.cache-primary-key }}
 
       - name: Save Libraries cache.
-        if: ${{ !cancelled() && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
+        if: ${{ !cancelled() && steps.libraries.outcome != 'skipped' && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
         uses: actions/cache/save@v6
         with:
           path: |
@@ -193,7 +205,7 @@ jobs:
           key: ${{ steps.cache-libs.outputs.cache-primary-key }}
 
       - name: Save Qt cache.
-        if: ${{ !cancelled() && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
+        if: ${{ !cancelled() && steps.libraries.outcome != 'skipped' && matrix.stage != 'app' && env.LIBS_COMPLETE == '0' }}
         uses: actions/cache/save@v6
         with:
           path: |
