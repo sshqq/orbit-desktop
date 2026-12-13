@@ -22,6 +22,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "lottie/lottie_icon.h"
 #include "main/main_account.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "ui/chat/chat_style.h"
 #include "ui/controls/ton_common.h"
@@ -1307,7 +1308,7 @@ GramTransferCardPart::~GramTransferCardPart() {
 void GramTransferCardPart::showDetails(const ClickContext &context) {
 	const auto origin = _origin;
 	const auto show = GramTransferShow(origin, context);
-	if (!show) {
+	if (!show || !show->session().appConfig().walletAvailable()) {
 		return;
 	}
 	auto details = ResolveGramTransfer(origin.session.get(), origin.action);

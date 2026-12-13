@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "lang/lang_keys.h"
 #include "main/session/session_show.h"
 #include "main/main_account.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "ui/text/text_utilities.h"
 #include "ui/widgets/buttons.h"
@@ -74,7 +75,8 @@ void PreloadTonConnectLoginWallet(
 		not_null<Main::Session*> session,
 		Fn<void()> done,
 		Fn<void()> lost) {
-	if (WalletStateKnown(session)) {
+	if (!session->appConfig().walletAvailable()
+		|| WalletStateKnown(session)) {
 		done();
 		return;
 	}

@@ -276,7 +276,7 @@ QString AppConfig::oldWalletBotUsername() const {
 }
 
 bool AppConfig::walletAvailable() const {
-	return get<bool>(u"wallet_available"_q, true);
+	return false; // Orbit has no wallet.
 }
 
 int AppConfig::storiesAlbumLimit() const {

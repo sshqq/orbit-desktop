@@ -34,6 +34,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 #include "styles/style_wallet.h"
 
+#include <QtGui/QClipboard>
+#include <QtGui/QGuiApplication>
+
 namespace Wallet {
 namespace {
 
@@ -150,6 +153,10 @@ bool MinimizeActiveWindow() {
 void OpenTransferLink(
 		not_null<Window::SessionController*> controller,
 		const QString &url) {
+	if (!controller->session().appConfig().walletAvailable()) {
+		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
+		return;
+	}
 	if (!TransferLinkValid(url)) {
 		controller->showToast(tr::lng_wallet_send_invalid_address(tr::now));
 		return;
@@ -168,6 +175,10 @@ void OpenSendGramsLink(
 		not_null<Window::SessionController*> controller,
 		const QString &to,
 		const QString &amount) {
+	if (!controller->session().appConfig().walletAvailable()) {
+		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
+		return;
+	}
 	const auto amountNano = ParseLinkAmount(amount);
 	if (!amountNano || (to.isEmpty() && !amount.isEmpty())) {
 		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
@@ -188,6 +199,11 @@ void OpenAddressEntity(
 		not_null<Window::SessionController*> controller,
 		const QString &text) {
 	const auto address = text.trimmed();
+	if (!controller->session().appConfig().walletAvailable()) {
+		QGuiApplication::clipboard()->setText(address);
+		controller->showToast(tr::lng_text_copied(tr::now));
+		return;
+	}
 	if (!ParseAddress(address)) {
 		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
 		return;
@@ -198,6 +214,9 @@ void OpenAddressEntity(
 bool IsOldWalletBotUsername(
 		not_null<Main::Session*> session,
 		const QString &username) {
+	if (!session->appConfig().walletAvailable()) {
+		return false;
+	}
 	const auto bot = session->appConfig().oldWalletBotUsername();
 	return !bot.isEmpty() && !username.compare(bot, Qt::CaseInsensitive);
 }
@@ -261,6 +280,10 @@ void OpenSendMoney(
 void OpenTonConnectLink(
 		not_null<Window::SessionController*> controller,
 		const TonConnectLink &link) {
+	if (!controller->session().appConfig().walletAvailable()) {
+		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
+		return;
+	}
 	auto &tonConnect = controller->session().wallet().tonConnect();
 	if (link.kind == TonConnectLinkKind::OpenPending) {
 		tonConnect.requests().openPending(controller, link.clientId);
@@ -274,6 +297,10 @@ void OpenTonConnectLink(
 void OpenTonConnectRequest(
 		not_null<Window::SessionController*> controller,
 		FullMsgId itemId) {
+	if (!controller->session().appConfig().walletAvailable()) {
+		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
+		return;
+	}
 	controller->session().wallet().tonConnect().requests().open(
 		controller,
 		itemId);

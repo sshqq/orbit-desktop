@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_user_wallet_card.h"
 #include "info/channel_statistics/earn/earn_icons.h"
 #include "lang/lang_keys.h"
+#include "main/main_app_config.h"
 #include "main/main_session.h"
 #include "ui/controls/ton_common.h"
 #include "ui/painter.h"
@@ -76,7 +77,8 @@ BalancePill::BalancePill(
 			Data::PeerUpdate::Flag::WalletCard
 		) | rpl::map([=] {
 			const auto card = user->walletCard();
-			return card ? card->balance : int64();
+			const auto available = user->session().appConfig().walletAvailable();
+			return (card && available) ? card->balance : int64();
 		}) | rpl::distinct_until_changed()
 	) | rpl::on_next([=](const QString &label, int64 balance) {
 		setContent(label, balance);
