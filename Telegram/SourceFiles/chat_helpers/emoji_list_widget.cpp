@@ -1939,7 +1939,7 @@ void EmojiListWidget::fillRecent() {
 	_recent.clear();
 	_recentCustomIds.clear();
 
-	const auto scope = Owpengram::ServerScopeKeyForAccount(&session().account());
+	const auto scope = Owpengram::ServerScopeKey();
 	const auto list = Core::App().settings().recentEmojiForScope(scope);
 	_recent.reserve(std::min(int(list.size()), Core::kRecentEmojiLimit) + 1);
 	const auto test = session().isTestMode();
@@ -3123,8 +3123,7 @@ void EmojiListWidget::selectCustom(FileChosen data) {
 	const auto skip = (document->isPremiumEmoji() && !session().premium());
 	if (!skip && _mode == Mode::Full) {
 		auto &settings = Core::App().settings();
-		const auto scope = Owpengram::ServerScopeKeyForAccount(
-			&document->session().account());
+		const auto scope = Owpengram::ServerScopeKey();
 		settings.incrementRecentEmojiForScope({ RecentEmojiDocument{
 			document->id,
 			document->session().isTestMode(),

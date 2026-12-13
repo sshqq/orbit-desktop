@@ -70,7 +70,6 @@ public:
 
 	// construct methods don't notify "changed" subscribers.
 	bool constructFromSerialized(const QByteArray &serialized);
-	void constructFromBuiltIn();
 	void constructAddOne(
 		int id,
 		Flags flags,
@@ -85,7 +84,6 @@ public:
 	void addFromList(const MTPVector<MTPDcOption> &options);
 	void setOptionsLocked(bool locked);
 	[[nodiscard]] bool optionsLocked() const;
-	void setBuiltInPublicKeys(bool telegram);
 	void setPublicKeysFromPem(const QString &pem);
 	void addFromOther(DcOptions &&options);
 
@@ -144,7 +142,6 @@ private:
 	void processFromList(const QVector<MTPDcOption> &options, bool overwrite);
 	void computeCdnDcIds();
 
-	void readBuiltInPublicKeys();
 
 	class WriteLocker;
 	friend class WriteLocker;

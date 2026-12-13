@@ -19,10 +19,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #endif // TDESKTOP_ALLOW_CLOSED_ALPHA
 
 // used in Updater.cpp and Setup.iss for Windows
-constexpr auto AppId = "{53F49750-6209-4FBF-9CA8-7A333C87D1ED}"_cs;
-constexpr auto AppNameOld = "Telegram Win (Unofficial)"_cs;
+constexpr auto AppId = "{8638F7EF-97D0-4873-B88E-258A1D1D7BBE}"_cs;
 constexpr auto AppName = Branding::AppName;
-constexpr auto AppFile = "Telegram"_cs;
+constexpr auto AppFile = "Orbit"_cs;
 constexpr auto AppVersion = 7004001;
 constexpr auto AppVersionStr = "7.4.1";
 constexpr auto AppBetaVersion = false;

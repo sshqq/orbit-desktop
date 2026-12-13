@@ -899,11 +899,9 @@ public:
 		return _chatQuickAction;
 	}
 
-	void setTranslateButtonEnabled(bool value);
 	[[nodiscard]] bool translateButtonEnabled() const;
 	void setUsePlatformTranslation(bool value);
 	[[nodiscard]] bool usePlatformTranslation() const;
-	void setTranslateChatEnabled(bool value);
 	[[nodiscard]] bool translateChatEnabled() const;
 	[[nodiscard]] rpl::producer<bool> translateChatEnabledValue() const;
 	void setTranslateTo(LanguageId id);
@@ -1151,7 +1149,7 @@ private:
 	mutable std::vector<RecentEmoji> _recentEmoji;
 	base::flat_set<QString> _recentEmojiSkip;
 	mutable bool _recentEmojiResolved = false;
-	// Owpengram: custom-emoji documents keyed by backend (Owpengram::ServerScopeKeyForAccount),
+	// Owpengram: custom-emoji documents keyed by backend (Owpengram::ServerScopeKey),
 	// so a document id cached from one server never surfaces on another. Persisted to its own
 	// file (tdata/owpengram_recent_emoji.json), loaded lazily per scope on first use — kept
 	// entirely separate from serialize()/addFromSerialized() above, which we don't touch.

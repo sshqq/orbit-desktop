@@ -729,28 +729,41 @@ QString Instance::getNonDefaultValue(const QByteArray &key) const {
 		: QString();
 }
 
-// OwpenGram: these strings name the client app itself (tray, dock and
-// taskbar menus, the "Update OwpenGram" bar), so they always keep the
-// client's own text. A server's
-// language pack brands "Telegram" as that server's name, which is the wrong
-// name for the app ("Quit <server name>" instead of "Quit OwpenGram").
 namespace {
 
-[[nodiscard]] bool IsClientIdentityKey(const QByteArray &key) {
-	return (key == "lng_open_from_tray")
-		|| (key == "lng_quit_from_tray")
-		|| (key == "lng_mac_menu_show")
-		|| (key == "lng_update_telegram");
+// Language packs from the cloud carry the upstream names and links.
+[[nodiscard]] QByteArray ApplyBranding(
+		const QByteArray &key,
+		const QByteArray &value) {
+	if (key == "lng_about_text1_api" || value.startsWith("http")) {
+		return value;
+	}
+	auto result = value;
+	for (const auto name : {
+		"OwpenGram",
+		"Telegram",
+		"Телеграм",
+		"תלגרם",
+		"טלגרם",
+		"تلگرام",
+		"تيليجرام",
+		"تيليغرام",
+		"텔레그램",
+	}) {
+		result.replace(name, "Orbit");
+	}
+	return result
+		.replace("https://t.me/", "https://getorbit.click/")
+		.replace(" t.me/", " getorbit.click/")
+		.replace("tg://", "orbit://");
 }
 
 } // namespace
 
 void Instance::applyValue(const QByteArray &key, const QByteArray &value) {
-	if (IsClientIdentityKey(key)) {
-		return;
-	}
-	_nonDefaultValues[key] = value;
-	ParseKeyValue(key, value, [&](ushort key, QString &&value) {
+	const auto branded = ApplyBranding(key, value);
+	_nonDefaultValues[key] = branded;
+	ParseKeyValue(key, branded, [&](ushort key, QString &&value) {
 		_nonDefaultSet[key] = 1;
 		if (!_derived) {
 			_values[key] = std::move(value);

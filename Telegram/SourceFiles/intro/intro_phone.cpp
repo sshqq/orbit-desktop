@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "intro/intro_phone.h"
 
 #include "lang/lang_keys.h"
+#include "lang/lang_instance.h"
 #include "intro/intro_code.h"
 #include "intro/intro_email.h"
 #include "intro/intro_email_signup.h"
@@ -27,6 +28,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "boxes/abstract_box.h"
 #include "boxes/phone_banned_box.h"
 #include "core/application.h"
+#include "core/file_utilities.h"
+#include "window/main_window.h" // Window::LogoNoMargin
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "countries/countries_instance.h" // Countries::Groups
@@ -40,6 +43,16 @@ namespace {
 		phone,
 		[](QChar ch) { return ch.isNumber(); });
 	return (digits > 1);
+}
+
+// Cloud language packs know nothing about this phrase.
+[[nodiscard]] QString GetNumberText() {
+	const auto id = Lang::LanguageIdOrDefault(Lang::Id());
+	return id.startsWith(u"uk"_q)
+		? u"Отримати номер"_q
+		: id.startsWith(u"ru"_q)
+		? u"Получить номер"_q
+		: u"Get a number"_q;
 }
 
 [[nodiscard]] QString DigitsOnly(QString value) {
@@ -98,11 +111,11 @@ PhoneWidget::PhoneWidget(
 		countryChanged();
 	}, lifetime());
 	setErrorCentered(true);
+	setupLogo();
+	setupGetNumber();
 	setupQrLogin();
 
-	if (!_country->chooseCountry(getData()->country)) {
-		_country->chooseCountry(u"US"_q);
-	}
+	_country->chooseCountry(getData()->country);
 	_changed = false;
 
 	checkEmailSignupConfig();
@@ -154,6 +167,57 @@ QString PhoneWidget::accessibilityName() {
 	return tr::lng_phone_title(tr::now);
 }
 
+bool PhoneWidget::hasBack() const {
+	return stepBelow()
+		|| Core::App().domain().maybeLastOrSomeAuthedAccount();
+}
+
+std::optional<int> PhoneWidget::languageLinkTop() const {
+	return contentTop() + st::introPhoneLanguageLinkTop;
+}
+
+void PhoneWidget::setupLogo() {
+	const auto logo = Ui::CreateChild<Ui::RpWidget>(this);
+	const auto size = st::introPhoneLogoSize;
+	logo->resize(size, size);
+	logo->setAttribute(Qt::WA_TransparentForMouseEvents);
+	const auto ratio = style::DevicePixelRatio();
+	auto image = Window::LogoNoMargin().scaled(
+		QSize(size, size) * ratio,
+		Qt::KeepAspectRatio,
+		Qt::SmoothTransformation);
+	image.setDevicePixelRatio(ratio);
+	logo->paintRequest(
+	) | rpl::on_next([=] {
+		QPainter(logo).drawImage(0, 0, image);
+	}, logo->lifetime());
+	sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		logo->moveToLeft(
+			(size.width() - logo->width()) / 2,
+			contentTop() - st::introPhoneLogoSkip - logo->height());
+	}, logo->lifetime());
+	logo->show();
+}
+
+void PhoneWidget::setupGetNumber() {
+	const auto button = Ui::CreateChild<Ui::RoundButton>(
+		this,
+		rpl::single(GetNumberText()),
+		st::introGetNumberButton);
+	button->setTextTransform(Ui::RoundButtonTextTransform::NoTransform);
+	button->setClickedCallback([] {
+		File::OpenUrl(u"https://t.me/orbit_login_bot"_q);
+	});
+	sizeValue(
+	) | rpl::on_next([=](QSize size) {
+		button->moveToLeft(
+			(size.width() - button->width()) / 2,
+			contentTop() + st::introGetNumberTop);
+	}, button->lifetime());
+	button->show();
+}
+
 void PhoneWidget::setupQrLogin() {
 	const auto qrLogin = Ui::CreateChild<Ui::LinkButton>(
 		this,
@@ -168,7 +232,7 @@ void PhoneWidget::setupQrLogin() {
 	) | rpl::on_next([=](QSize size, int qrLoginWidth) {
 		qrLogin->moveToLeft(
 			(size.width() - qrLoginWidth) / 2,
-			contentTop() + st::introQrLoginLinkTop);
+			contentTop() + st::introPhoneQrLinkTop);
 	}, qrLogin->lifetime());
 
 	qrLogin->setClickedCallback([=] {
@@ -226,36 +290,13 @@ void PhoneWidget::submit() {
 		return;
 	}
 
-	cancelNearestDcRequest();
-
 	// Check if such account is authorized already.
 	const auto phoneDigits = DigitsOnly(phone);
-	// Two OwpenGram instances can share the same profile id (e.g. "official")
-	// yet point at different hosts (local vs VPS). Identify a server by its
-	// real endpoint, not just the id, so the same phone number on a different
-	// host is treated as a different account instead of redirecting to the
-	// already-authorized local one.
-	const auto serverKey = [](Main::Account &acc) -> QString {
-		if (const auto sel = acc.local().readOwpengramServer()) {
-			return sel->id
-				+ u"|"_q + sel->host.toLower()
-				+ u":"_q + QString::number(sel->port);
-		}
-		return {};
-	};
-	const auto currentServerKey = serverKey(account());
 	for (const auto &[index, existing] : Core::App().domain().accounts()) {
 		const auto raw = existing.get();
 		if (const auto session = raw->maybeSession()) {
 			if (raw->mtp().environment() == account().mtp().environment()
 				&& DigitsOnly(session->user()->phone()) == phoneDigits) {
-				// Only redirect when the existing account is on the same
-				// server endpoint. A different host:port means the user
-				// intentionally wants to log in to a different server with the
-				// same phone number (e.g. local vs remote OwpenGram instance).
-				if (serverKey(*raw) != currentServerKey) {
-					continue;
-				}
 				crl::on_main(raw, [=] {
 					Core::App().domain().activate(raw);
 				});

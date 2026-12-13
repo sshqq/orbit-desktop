@@ -517,7 +517,6 @@ private:
 	//void fillInviteLinkButton();
 	void fillForumButton();
 	void fillColorIndexButton();
-	void fillAutoTranslateButton();
 	void fillSignaturesButton();
 	void fillHistoryVisibilityButton();
 	void fillManageSection();
@@ -1317,69 +1316,6 @@ void Controller::fillColorIndexButton() {
 		st::managePeerColorsButton);
 }
 
-void Controller::fillAutoTranslateButton() {
-	Expects(_controls.buttonsLayout != nullptr);
-
-	const auto channel = _peer->asBroadcast();
-	if (!channel) {
-		return;
-	}
-
-	const auto requiredLevel = Data::LevelLimits(&channel->session())
-		.channelAutoTranslateLevelMin();
-	const auto autotranslate = _controls.buttonsLayout->add(
-		EditPeerInfoBox::CreateButton(
-			_controls.buttonsLayout,
-			tr::lng_edit_autotranslate(),
-			rpl::single(QString()),
-			[] {},
-			st::manageGroupTopicsButton,
-			{ &st::menuIconTranslate }));
-	struct State {
-		rpl::event_stream<bool> toggled;
-		rpl::variable<bool> isLocked = false;
-	};
-	const auto state = autotranslate->lifetime().make_state<State>();
-	autotranslate->toggleOn(rpl::single(
-		channel->autoTranslation()
-	) | rpl::then(state->toggled.events()));
-	state->isLocked = (channel->levelHint() < requiredLevel);
-	const auto reason = Ui::AskBoostReason{
-		.data = Ui::AskBoostAutotranslate{ .requiredLevel = requiredLevel },
-	};
-
-	state->isLocked.value() | rpl::on_next([=](bool locked) {
-		autotranslate->setToggleLocked(locked);
-	}, autotranslate->lifetime());
-
-	autotranslate->toggledChanges(
-	) | rpl::on_next([=](bool value) {
-		if (!state->isLocked.current()) {
-			_autotranslateSavedValue = value;
-		} else if (value) {
-			state->toggled.fire(false);
-			auto weak = base::make_weak(autotranslate);
-			CheckBoostLevel(
-				_navigation->uiShow(),
-				_peer,
-				[=](int level) {
-					if (weak.get()) {
-						state->isLocked = (level < requiredLevel);
-					}
-					return (level < requiredLevel)
-						? std::make_optional(reason)
-						: std::nullopt;
-				},
-				[] {});
-		}
-	}, autotranslate->lifetime());
-
-	autotranslate->toggledValue(
-	) | rpl::on_next([=](bool toggled) {
-		_autotranslateSavedValue = toggled;
-	}, _controls.buttonsLayout->lifetime());
-}
-
 void Controller::fillSignaturesButton() {
 	Expects(_controls.buttonsLayout != nullptr);
 
@@ -1545,8 +1481,6 @@ void Controller::fillManageSection() {
 	const auto canEditSignatures = isChannel
 		&& channel->canEditSignatures()
 		&& !channel->isMegagroup();
-	const auto canEditAutoTranslate = isChannel
-		&& channel->canEditAutoTranslate();
 	const auto canEditPreHistoryHidden = isChannel
 		? channel->canEditPreHistoryHidden()
 		: chat->canEditPreHistoryHidden();
@@ -1617,9 +1551,6 @@ void Controller::fillManageSection() {
 	}
 	if (canEditColorIndex) {
 		fillColorIndexButton();
-	}
-	if (canEditAutoTranslate) {
-		fillAutoTranslateButton();
 	}
 	if (canEditSignatures) {
 		fillSignaturesButton();

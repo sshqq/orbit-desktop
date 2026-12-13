@@ -214,8 +214,6 @@ QrWidget::QrWidget(
 	setDescriptionText(rpl::single(QString()));
 	setErrorCentered(true);
 
-	cancelNearestDcRequest();
-
 	account->mtpUpdates(
 	) | rpl::on_next([=](const MTPUpdates &updates) {
 		checkForTokenUpdate(updates);
@@ -537,7 +535,7 @@ void QrWidget::showTokenError(const MTP::Error &error) {
 
 void QrWidget::showToken(const QByteArray &token) {
 	const auto encoded = token.toBase64(QByteArray::Base64UrlEncoding);
-	_qrCodes.fire_copy("tg://login?token=" + encoded);
+	_qrCodes.fire_copy("orbit://login?token=" + encoded);
 }
 
 void QrWidget::importTo(MTP::DcId dcId, const QByteArray &token) {

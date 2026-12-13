@@ -23,6 +23,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include <QtWidgets/QMenu>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <ksandbox.h>
+
 #include <gio/gio.hpp>
 
 namespace Platform {
@@ -80,6 +82,11 @@ IconGraphic::IconGraphic()
 IconGraphic::~IconGraphic() = default;
 
 QIcon IconGraphic::systemIcon() const {
+	if (KSandbox::isSnap()) {
+		// Shells don't see themed icons of a snap until the next login.
+		return QIcon();
+	}
+
 	if (_new.iconThemeName == _current.iconThemeName
 		&& _new.monochrome == _current.monochrome
 		&& (_new.counter > 0) == (_current.counter > 0)
@@ -415,7 +422,7 @@ rpl::lifetime &Tray::lifetime() {
 Tray::~Tray() = default;
 
 bool HasMonochromeSetting() {
-	return QIcon::hasThemeIcon(
+	return !KSandbox::isSnap() && QIcon::hasThemeIcon(
 		PanelIconName(
 			Core::App().unreadBadge(),
 			Core::App().unreadBadgeMuted()));

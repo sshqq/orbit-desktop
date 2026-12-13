@@ -106,7 +106,6 @@ struct Settings {
 		return Type::PersonalInfo
 			| Type::Userpics
 			| Type::Contacts
-			| Type::Stories
 			| Type::ProfileMusic
 			| Type::PersonalChats
 			| Type::PrivateGroups;

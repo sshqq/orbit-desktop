@@ -83,11 +83,6 @@ private:
 	void resendRequests();
 
 	std::optional<MTP::Sender> _api;
-	// Tracks which self-hosted server (Owpengram::ServerScopeKeyForAccount,
-	// empty for official Telegram) last supplied the applied langpack, so a
-	// switch to an account on a different server forces a fresh full pull
-	// instead of trusting a version number that belonged to another backend.
-	std::optional<QString> _lastServerScope;
 	Instance &_langpack;
 	Languages _languages;
 	mtpRequestId _langPackRequestId = 0;

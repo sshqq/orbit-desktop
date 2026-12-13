@@ -2172,12 +2172,8 @@ void Settings::setSkipToastsInFocus(bool value) {
 	_skipToastsInFocus = value;
 }
 
-void Settings::setTranslateButtonEnabled(bool value) {
-	_translateButtonEnabled = value;
-}
-
 bool Settings::translateButtonEnabled() const {
-	return _translateButtonEnabled;
+	return false;
 }
 
 void Settings::setUsePlatformTranslation(bool value) {
@@ -2188,16 +2184,12 @@ bool Settings::usePlatformTranslation() const {
 	return _usePlatformTranslation;
 }
 
-void Settings::setTranslateChatEnabled(bool value) {
-	_translateChatEnabled = value;
-}
-
 bool Settings::translateChatEnabled() const {
-	return _translateChatEnabled.current();
+	return false;
 }
 
 rpl::producer<bool> Settings::translateChatEnabledValue() const {
-	return _translateChatEnabled.value();
+	return rpl::single(false);
 }
 
 [[nodiscard]] const std::vector<LanguageId> &DefaultSkipLanguages() {

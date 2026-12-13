@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # Shared build steps for scripts/build-linux.sh and
-# scripts/interactive-build-linux.sh. Not meant to be run directly - source it.
+# build-linux.sh. Not meant to be run directly - source it.
 #
 # Expects REPO_ROOT to already be set by the caller.
 
@@ -56,6 +56,7 @@ ensure_submodules() {
     else
         ok "Submodules already initialized."
     fi
+    python3 "$REPO_ROOT/scripts/apply-submodule-patches.py"
 }
 
 # On Linux, tde2e is always resolved via find_package(tde2e) regardless of
@@ -125,7 +126,7 @@ configure_project() {
         -DDESKTOP_APP_USE_PACKAGED=ON
         -DTDESKTOP_API_ID="$API_ID"
         -DTDESKTOP_API_HASH="$API_HASH"
-        # Compiles the update machinery in, which OwpenGram's own GitHub
+        # Compiles the update machinery in, which Orbit's own GitHub
         # updater needs: UpdaterDisabled() gates the checker, the settings
         # section and the apply step alike. Upstream's own checkers are
         # never started -- see Updater::start() and docs/updates.md.
@@ -146,7 +147,7 @@ configure_project() {
 build_project() {
     step "Building"
     cmake --build "$REPO_ROOT/out" -j"$(nproc)"
-    ok "Build finished: $REPO_ROOT/out/OwpenGram"
+    ok "Build finished: $REPO_ROOT/out/Orbit"
 }
 
 # --- portable build (Docker, Rocky Linux 8 baseline) -------------------------
@@ -188,7 +189,7 @@ ensure_docker_image() {
     #     code in memory at once).
     # A dedicated builder with max-parallelism=1 additionally keeps two
     # whole stages (e.g. Qt and WebRTC) from running concurrently.
-    local builder_name="owpengram-portable-builder"
+    local builder_name="orbit-portable-builder"
     if ! docker buildx inspect "$builder_name" >/dev/null 2>&1; then
         step "Creating a builder ($builder_name) that only runs one stage at a time"
         local buildkitd_conf
@@ -226,10 +227,10 @@ EOF
     # Release already stripped the binary post-link (see build_via_docker),
     # so the embedded debug info was doing nothing but costing memory.
     local dockerfile_dir="$REPO_ROOT/Telegram/build/docker/centos_env"
-    (cd "$dockerfile_dir" && JOBS="$build_jobs" LTO= DEBUG= python3 gen_dockerfile.py > /tmp/owpengram-centos_env.Dockerfile)
+    (cd "$dockerfile_dir" && JOBS="$build_jobs" LTO= DEBUG= python3 gen_dockerfile.py > /tmp/orbit-centos_env.Dockerfile)
     docker buildx build --builder "$builder_name" --load \
-        -t "$DOCKER_IMAGE_TAG" -f /tmp/owpengram-centos_env.Dockerfile "$dockerfile_dir"
-    rm -f /tmp/owpengram-centos_env.Dockerfile
+        -t "$DOCKER_IMAGE_TAG" -f /tmp/orbit-centos_env.Dockerfile "$dockerfile_dir"
+    rm -f /tmp/orbit-centos_env.Dockerfile
 }
 
 build_via_docker() {
@@ -296,7 +297,7 @@ build_via_docker() {
         -D CMAKE_SHARED_LINKER_FLAGS="$linker_flags" \
         -D CMAKE_MODULE_LINKER_FLAGS="$linker_flags"
 
-    local binary_path="$docker_out_dir/$configuration/OwpenGram"
+    local binary_path="$docker_out_dir/$configuration/Orbit"
 
     # ensure_docker_image now generates the image with DEBUG= (no -g/-gdwarf64
     # baked into CFLAGS/CXXFLAGS at all), so there's normally nothing left to

@@ -262,7 +262,6 @@ public:
 	};
 	void setSortMode(SortMode mode);
 	void setSectionHeadersShown(bool shown);
-	void setStoriesShown(bool shown);
 
 protected:
 	virtual std::unique_ptr<PeerListRow> createRow(not_null<UserData*> user);

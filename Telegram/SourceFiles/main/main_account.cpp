@@ -151,8 +151,7 @@ uint64 Account::willHaveSessionUniqueId(MTP::Config *config) const {
 	}
 	auto result = _sessionUserId.bare
 		| (config && config->isTestMode() ? 0x0100'0000'0000'0000ULL : 0ULL);
-	const auto scopeKey = Owpengram::ServerScopeKeyForAccount(
-		const_cast<Account*>(this));
+	const auto scopeKey = Owpengram::ServerScopeKey();
 	if (!scopeKey.isEmpty()) {
 		const auto hash = Fnv1aHash(scopeKey.toUtf8());
 		result ^= (uint64(hash) & 0xFFFFULL) << 40;
@@ -455,7 +454,7 @@ void Account::startMtp(std::unique_ptr<MTP::Config> config) {
 	Expects(!_mtp);
 
 	if (config) {
-		Owpengram::RestoreServerToConfig(this, config.get());
+		Owpengram::ApplyServerToConfig(config.get());
 	}
 
 	auto fields = base::take(_mtpFields);
@@ -466,7 +465,7 @@ void Account::startMtp(std::unique_ptr<MTP::Config> config) {
 		MTP::Instance::Mode::Normal,
 		std::move(fields));
 
-	Owpengram::RestoreServerToAccount(this);
+	Owpengram::ApplyServerToAccount(this);
 
 	const auto writingKeys = _mtp->lifetime().make_state<bool>(false);
 	_mtp->writeKeysRequests(
@@ -662,12 +661,6 @@ void Account::destroyStaleAuthorizationKeys() {
 			return;
 		}
 	}
-}
-
-void Account::resetAuthorizationKeysForServerSwitch() {
-	Expects(_mtp != nullptr);
-
-	resetAuthorizationKeys();
 }
 
 void Account::setHandleLoginCode(Fn<void(QString)> callback) {

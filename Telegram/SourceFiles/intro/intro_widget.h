@@ -36,10 +36,8 @@ class SlideAnimation;
 namespace Intro {
 
 enum class EnterPoint : uchar {
-	Start,
 	Phone,
 	Qr,
-	ServerSelect,
 };
 
 namespace details {
@@ -86,8 +84,7 @@ struct Data {
 
 	Window::TermsLock termsLock;
 
-	EnterPoint enterPoint = EnterPoint::Start;
-	Fn<void()> requestNearestDc;
+	EnterPoint enterPoint = EnterPoint::Phone;
 
 	rpl::event_stream<> updated;
 
@@ -172,7 +169,6 @@ private:
 		details::Animate animate);
 	void appendStep(details::Step *step);
 
-	void getNearestDC();
 	void showTerms(Fn<void()> callback);
 
 	// FloatDelegate
@@ -195,7 +191,6 @@ private:
 
 	const not_null<Main::Account*> _account;
 	std::optional<MTP::Sender> _api;
-	mtpRequestId _nearestDcRequestId = 0;
 
 	std::unique_ptr<Window::SlideAnimation> _showAnimation;
 

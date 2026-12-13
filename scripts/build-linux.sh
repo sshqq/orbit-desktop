@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Linux build for OwpenGram Desktop.
+# Linux build for Orbit Desktop.
 #
 # Two modes:
 #   (default)  Native build against system libraries (DESKTOP_APP_USE_PACKAGED),
@@ -70,7 +70,7 @@ EOF
 done
 
 MODE_LABEL="$([ "$USE_DOCKER" -eq 1 ] && echo 'docker, portable' || echo 'native')"
-owpg_build_log_start linux "OwpenGram · Linux build" \
+owpg_build_log_start linux "Orbit · Linux build" \
     "$(hostname) · branch $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?') · $CONFIGURATION ($MODE_LABEL) · release ${OWPENGRAM_BUILD:-0}"
 
 step "Configuration: $CONFIGURATION $([ "$USE_DOCKER" -eq 1 ] && echo '(docker, portable)' || echo '(native)')"

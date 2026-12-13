@@ -203,14 +203,10 @@ EditFlagsDescriptor<ChatbotsPermissions> ChatbotsPermissionsLabels() {
 		{ Flag::TransferGifts, tr::lng_chatbots_transfer_gifts(tr::now) },
 		{ Flag::TransferStars, tr::lng_chatbots_transfer_stars(tr::now) },
 	};
-	auto stories = std::vector<PermissionLabel>{
-		{ Flag::ManageStories, tr::lng_chatbots_manage_stories(tr::now) },
-	};
 	return { .labels = {
 		{ tr::lng_chatbots_manage_messages(), std::move(messages) },
 		{ tr::lng_chatbots_manage_profile(), std::move(manage) },
 		{ tr::lng_chatbots_manage_gifts(), std::move(gifts) },
-		{ std::nullopt, std::move(stories) },
 	}, .st = nullptr };
 }
 

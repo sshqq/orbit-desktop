@@ -81,35 +81,6 @@ namespace {
 	return result;
 }
 
-[[nodiscard]] not_null<Ui::SettingsButton*> AddStoriesButton(
-		Ui::VerticalLayout *parent,
-		not_null<Window::SessionNavigation*> navigation,
-		not_null<PeerData*> peer,
-		Ui::MultiSlideTracker &tracker) {
-	auto count = rpl::single(0) | rpl::then(Data::AlbumStoriesIds(
-		peer,
-		0, // = Data::kStoriesAlbumIdSaved
-		ServerMaxStoryId - 1,
-		0
-	) | rpl::map([](const Data::StoriesIdsSlice &slice) {
-		return slice.fullCount().value_or(0);
-	}));
-	const auto phrase = peer->isChannel() ? (+[](int count) {
-		return tr::lng_profile_posts(tr::now, lt_count, count);
-	}) : (+[](int count) {
-		return tr::lng_profile_saved_stories(tr::now, lt_count, count);
-	});
-	auto result = Media::AddCountedButton(
-		parent,
-		std::move(count),
-		phrase,
-		tracker)->entity();
-	result->addClickHandler([=] {
-		navigation->showSection(Info::Stories::Make(peer));
-	});
-	return result;
-}
-
 [[nodiscard]] not_null<Ui::SettingsButton*> AddSavedSublistButton(
 		Ui::VerticalLayout *parent,
 		not_null<Window::SessionNavigation*> navigation,
@@ -297,22 +268,6 @@ object_ptr<Ui::SlideWrap<Ui::RpWidget>> SetupSharedMediaClassic(
 			icon,
 			st::infoSharedMediaButtonIconPosition);
 	};
-	const auto addStoriesButton = [&](
-			not_null<PeerData*> peer,
-			const style::icon &icon) {
-		if (peer->isChat()) {
-			return;
-		}
-		auto result = AddStoriesButton(
-			content,
-			controller,
-			peer,
-			tracker);
-		object_ptr<FloatingIcon>(
-			result,
-			icon,
-			st::infoSharedMediaButtonIconPosition);
-	};
 	const auto addSavedSublistButton = [&](
 			not_null<PeerData*> peer,
 			const style::icon &icon) {
@@ -341,7 +296,6 @@ object_ptr<Ui::SlideWrap<Ui::RpWidget>> SetupSharedMediaClassic(
 	};
 
 	if (!topic) {
-		addStoriesButton(peer, st::infoIconMediaStories);
 		addPeerGiftsButton(peer, st::infoIconMediaGifts);
 		addSavedSublistButton(peer, st::infoIconMediaSaved);
 	}

@@ -234,7 +234,6 @@ public:
 	[[nodiscard]] rpl::producer<bool> groupByRoleValue() const;
 	[[nodiscard]] rpl::producer<bool> groupByRoleAvailableValue() const;
 
-	void setStoriesShown(bool shown);
 
 protected:
 	using Row = Info::Profile::MemberListRow;

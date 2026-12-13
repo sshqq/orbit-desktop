@@ -88,13 +88,13 @@ bool SwapElevated(
 }
 #endif // Q_OS_WIN
 
-constexpr auto kDefaultFeedUrl = "https://api.github.com/repos/owpengram/"
-	"owpengram-desktop-client/releases/latest";
+// GitHub "owner/repository" with Orbit releases. Empty disables updates.
+constexpr auto kRepository = "";
 
 // Names the folder rather than reusing tupdates/: upstream's ClearAll() wipes
 // that whole tree whenever its own flow fails, which would take a staged
-// OwpenGram update with it.
-constexpr auto kStagedFolder = "owpengram-update";
+// Orbit update with it.
+constexpr auto kStagedFolder = "orbit-update";
 constexpr auto kMarkerName = "staged";
 constexpr auto kBackupSuffix = ".old";
 
@@ -163,9 +163,13 @@ QString BuildLabel(int code) {
 }
 
 QString FeedUrl() {
+	const auto repository = QString::fromLatin1(kRepository);
+	if (repository.isEmpty()) {
+		return QString();
+	}
 	const auto custom = qEnvironmentVariable("OWPENGRAM_UPDATE_URL");
 	return custom.isEmpty()
-		? QString::fromLatin1(kDefaultFeedUrl)
+		? u"https://api.github.com/repos/%1/releases/latest"_q.arg(repository)
 		: custom;
 }
 
@@ -175,11 +179,11 @@ bool UsingTestFeed() {
 
 QString WantedAssetName() {
 	if constexpr (Platform::IsWindows()) {
-		return u"OwpenGram.exe"_q;
+		return u"Orbit.exe"_q;
 	} else if constexpr (Platform::IsLinux()) {
 		// A .deb install fetches the package, not the portable binary: it
 		// cannot replace itself, but pkexec + apt can install a .deb.
-		return InstalledByPackage() ? u"OwpenGram.deb"_q : u"OwpenGram"_q;
+		return InstalledByPackage() ? u"Orbit.deb"_q : u"Orbit"_q;
 	} else {
 		return QString();
 	}
@@ -203,7 +207,7 @@ bool InstalledByPackage() {
 }
 
 bool Enabled() {
-	if (WantedAssetName().isEmpty()) {
+	if (FeedUrl().isEmpty() || WantedAssetName().isEmpty()) {
 		return false;
 	} else if (RunningBuild() <= 0 && !UsingTestFeed()) {
 		// Without a release number there is nothing to compare a tag

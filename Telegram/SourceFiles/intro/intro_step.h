@@ -75,7 +75,6 @@ public:
 	void setStepBelowCallback(Fn<Step*()> callback);
 	void setShowResetCallback(Fn<void()> callback);
 	void setShowTermsCallback(Fn<void()> callback);
-	void setCancelNearestDcCallback(Fn<void()> callback);
 	void setAcceptTermsCallback(
 		Fn<void(Fn<void()> callback)> callback);
 
@@ -87,6 +86,7 @@ public:
 
 	[[nodiscard]] bool hasCover() const;
 	[[nodiscard]] virtual bool hasBack() const;
+	[[nodiscard]] virtual std::optional<int> languageLinkTop() const;
 	virtual void activate();
 	virtual void cancelled();
 	virtual void finished();
@@ -111,6 +111,8 @@ public:
 	}
 
 protected:
+	[[nodiscard]] Step *stepBelow() const;
+
 	void paintEvent(QPaintEvent *e) override;
 	void resizeEvent(QResizeEvent *e) override;
 
@@ -163,9 +165,6 @@ protected:
 			_acceptTermsCallback(callback);
 		}
 	}
-	void cancelNearestDcRequest() {
-		if (_cancelNearestDcCallback) _cancelNearestDcCallback();
-	}
 
 	virtual int errorTop() const;
 
@@ -195,7 +194,6 @@ private:
 
 	void goNext(Step *step);
 	void goReplace(Step *step, Animate animate);
-	[[nodiscard]] Step *stepBelow() const;
 
 	[[nodiscard]] CoverAnimation prepareCoverAnimation(Step *step);
 	[[nodiscard]] QPixmap prepareContentSnapshot();
@@ -214,7 +212,6 @@ private:
 	Fn<Step*()> _stepBelowCallback;
 	Fn<void()> _showResetCallback;
 	Fn<void()> _showTermsCallback;
-	Fn<void()> _cancelNearestDcCallback;
 	Fn<void(Fn<void()> callback)> _acceptTermsCallback;
 
 	rpl::variable<QString> _titleText;

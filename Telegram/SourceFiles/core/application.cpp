@@ -99,7 +99,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_session_controller.h"
 #include "window/window_controller.h"
 #include "boxes/abstract_box.h"
-#include "boxes/owpengram_add_server_box.h"
 #include "ui/toast/toast.h"
 #include "boxes/keys_legend.h"
 #include "base/qthelp_regex.h"
@@ -109,7 +108,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/boxes/confirm_box.h"
 #include "core/cached_webview_availability.h"
 #include "styles/style_window.h"
-#include "owpengram/owpengram_servers.h"
 #include "test/test_agent.h"
 
 #include <QtCore/QStandardPaths>
@@ -154,7 +152,7 @@ void SetCrashAnnotationsGL() {
 base::options::toggle OptionSkipUrlSchemeRegister({
 	.id = kOptionSkipUrlSchemeRegister,
 	.name = "Skip URL scheme register",
-	.description = "Don't re-register tg:// URL scheme on autoupdate.",
+	.description = "Don't re-register orbit:// URL scheme on autoupdate.",
 });
 
 } // namespace
@@ -408,41 +406,6 @@ void Application::run() {
 	_domain->activeChanges(
 	) | rpl::on_next([=](not_null<Main::Account*> account) {
 		showAccount(account);
-	}, _lifetime);
-
-	(
-		_domain->activeValue(
-		) | rpl::to_empty | rpl::filter([=] {
-			return _domain->started();
-		}) | rpl::take(1)
-	) | rpl::then(
-		_domain->accountsChanges()
-	) | rpl::map([=] {
-		// Only Telegram accounts count toward the limit nag.
-		return (_domain->telegramAccountsCount() > Main::Domain::kMaxAccounts)
-			? _domain->activeChanges()
-			: rpl::never<not_null<Main::Account*>>();
-	}) | rpl::flatten_latest(
-	) | rpl::on_next([=](not_null<Main::Account*> account) {
-		if (!_lastActivePrimaryWindow
-			|| !Main::Domain::AccountIsTelegram(account)) {
-			return;
-		}
-		// Rank of this account among Telegram accounts (custom servers skipped).
-		auto telegramRank = 0;
-		for (const auto &one : _domain->orderedAccounts()) {
-			if (Main::Domain::AccountIsTelegram(one)) {
-				++telegramRank;
-			}
-			if (one == account) {
-				break;
-			}
-		}
-		if (telegramRank > _domain->maxAccounts()) {
-			_lastActivePrimaryWindow->show(Box(
-				AccountsLimitBox,
-				&account->session()));
-		}
 	}, _lifetime);
 
 	QCoreApplication::instance()->installEventFilter(this);
@@ -1271,7 +1234,7 @@ void Application::checkStartUrls() {
 		return;
 	}
 	if (!Core::App().passcodeLocked()) {
-		// WHY: tg://resolve?acc= switches the account, which shows the
+		// WHY: orbit://resolve?acc= switches the account, which shows the
 		// new main widget and re-enters here while we still iterate,
 		// so take the list out and merge whatever was added meanwhile.
 		const auto urls = base::take(cRefStartUrls());
@@ -1341,337 +1304,22 @@ void Application::registerWindowActivation(not_null<QWidget*> window) {
 }
 
 bool Application::openLocalUrl(const QString &url, QVariant context) {
+	const auto protocol = u"orbit://"_q;
 	const auto urlTrimmed = url.trimmed();
-
-	// owpg://oauth?token=... and owpg://resolve?domain=oauth&startapp=... are
-	// command-style links (mirroring tg://oauth / tg://resolve), not the
-	// owpg://<server-host>/<rest> invite/username form below — they carry no
-	// "/" after the host, so openOwpengramUrl's host-based routing would just
-	// drop them (slash <= 0). Convert to the equivalent tg:// command and
-	// dispatch it directly on the current session, same as
-	// openOwpengramUrl does for host-routed links, bypassing the
-	// Telegram-only guard further below (this must work on OwpenGram
-	// accounts too).
-	// The trailing "/?" before the query is optional: some browsers
-	// normalize a path-less "scheme://host?query" into "scheme://host/?query"
-	// before invoking the OS protocol handler, so both shapes must match.
-	static const auto kOwpgCommandRe = QRegularExpression(
-		u"^owpg://(oauth|resolve)/?(\\?.*)?$"_q,
-		QRegularExpression::CaseInsensitiveOption
-			| QRegularExpression::DotMatchesEverythingOption);
-	if (const auto m = kOwpgCommandRe.match(urlTrimmed);
-			m.hasMatch() && !passcodeLocked()) {
-		const auto my = context.value<ClickHandlerContext>();
-		const auto controller = my.sessionWindow.get()
-			? my.sessionWindow.get()
-			: (_lastActivePrimaryWindow
-				? _lastActivePrimaryWindow->sessionController()
-				: nullptr);
-		if (!controller) {
-			return false;
-		}
-		const auto tgUrl = u"tg://"_q + m.captured(1) + m.captured(2);
-		auto tgCtx = my;
-		tgCtx.sessionWindow = base::make_weak(controller);
-		const auto tgContext = QVariant::fromValue(tgCtx);
-		const auto command = tgUrl.mid(u"tg://"_q.size());
-		if (TryRouterForLocalUrl(controller, command)) {
-			return true;
-		}
-		return openCustomUrl("tg://", LocalUrlHandlers(), tgUrl, tgContext);
-	}
-
-	// owpg://addserver?host=...&port=... lets an operator hand out a
-	// ready-made "add my server" button/link: opens AddServerBox pre-filled
-	// with just the address, minus the id (minted fresh on save, same as
-	// filling the form by hand). Deliberately carries NOTHING else -- no
-	// name, description, key, or DC. Those always come from the server
-	// itself, fetched over ServerInfoPath the exact same way a hand-typed
-	// address triggers AddServerBox::fetchPublicKeyForAddress below.
-	// Accepting an attacker-supplied key/name/DC in the link itself would be
-	// a real MITM vector: whoever crafts the link controls what the victim
-	// ends up trusting as "this server's identity", regardless of who
-	// actually operates the host the link points at. host+port alone can't
-	// misrepresent anything -- the RSA key that answers for that host+port
-	// at connect time is the only thing that ever gets trusted.
-	// See kOwpgCommandRe above for why the "/" before the query is optional.
-	static const auto kOwpgAddServerRe = QRegularExpression(
-		u"^owpg://addserver/?(\\?.*)?$"_q,
-		QRegularExpression::CaseInsensitiveOption
-			| QRegularExpression::DotMatchesEverythingOption);
-	if (kOwpgAddServerRe.match(urlTrimmed).hasMatch() && !passcodeLocked()) {
-		if (!_lastActivePrimaryWindow) {
-			return true;
-		}
-		// The server encodes this link with Go's url.Values.Encode(), which
-		// -- like every application/x-www-form-urlencoded producer -- writes
-		// a literal space as '+', not '%20'. QUrlQuery only understands %XX
-		// escapes, so a raw '+' would survive decoding unchanged. host/port
-		// are never expected to contain a space, but fixing this on the RAW
-		// (still percent-encoded) query string costs nothing and keeps this
-		// parsing correct if that ever changes.
-		auto rawQuery = QUrl(urlTrimmed).query(QUrl::FullyEncoded);
-		rawQuery.replace('+', u"%20"_q);
-		const auto query = QUrlQuery(rawQuery);
-		auto server = Owpengram::Server();
-		server.host = query.queryItemValue(
-			u"host"_q,
-			QUrl::FullyDecoded).trimmed();
-		server.port = query.queryItemValue(u"port"_q).toInt();
-		if (server.host.isEmpty() || server.port <= 0) {
-			_lastActivePrimaryWindow->activate();
-			_lastActivePrimaryWindow->show(Ui::MakeInformBox(
-				tr::lng_owpengram_server_link_invalid(tr::now)));
-			return true;
-		}
-		// Add Server is already showing (e.g. from ServerSelectWidget's own
-		// button) -- see AddServerBox::IsOpen's doc comment for why this
-		// must be a no-op instead of stacking a second instance.
-		if (AddServerBox::IsOpen()) {
-			return true;
-		}
-		_lastActivePrimaryWindow->activate();
-		_lastActivePrimaryWindow->show(Box<AddServerBox>(
-			[=](Owpengram::Server) {
-				Ui::Toast::Show(tr::lng_owpengram_server_added(tr::now));
-			},
-			server));
+	const auto controller = context.value<ClickHandlerContext>(
+	).sessionWindow.get();
+	const auto window = controller
+		? controller
+		: _lastActivePrimaryWindow
+		? _lastActivePrimaryWindow->sessionController()
+		: nullptr;
+	if (window
+		&& urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
+		&& !passcodeLocked()
+		&& TryRouterForLocalUrl(window, urlTrimmed.mid(protocol.size()))) {
 		return true;
 	}
-
-	// OwpenGram self-hosted links (owpg://<host>/<rest>) are routed to the matching
-	// server account and handled with the standard tg:// handlers, bypassing the
-	// official-Telegram guard below.
-	if (urlTrimmed.startsWith(u"owpg://"_q, Qt::CaseInsensitive)
-		&& !passcodeLocked()) {
-		return openOwpengramUrl(urlTrimmed, context);
-	}
-
-	const auto protocol = u"tg://"_q;
-	if (urlTrimmed.startsWith(protocol, Qt::CaseInsensitive)
-		&& !passcodeLocked()) {
-
-		// tg:// (and t.me) links require a Telegram account.
-		const auto isTgAccount = [](not_null<Main::Account*> acc) {
-			return Owpengram::CurrentServerForAccount(acc).isTelegram;
-		};
-		const auto my = context.value<ClickHandlerContext>();
-
-		const auto contextCtrl = my.sessionWindow.get();
-		const auto isContextTg = contextCtrl
-			&& isTgAccount(&contextCtrl->session().account());
-
-		// tg://settings links (e.g. "edit profile" in a profile-photo
-		// suggestion) open this app's own settings screens -- nothing on any
-		// server -- so tapped inside a self-hosted account they open right
-		// there. Links to server objects go through owpg:// instead (see
-		// Core::SameServerLink); everything else stays behind the guard.
-		static const auto kSameServerCommandRe = QRegularExpression(
-			u"^settings([/?#]|$)"_q,
-			QRegularExpression::CaseInsensitiveOption);
-		if (contextCtrl
-			&& !isContextTg
-			&& kSameServerCommandRe.match(
-				urlTrimmed.mid(protocol.size())).hasMatch()) {
-			const auto command = urlTrimmed.mid(protocol.size());
-			if (TryRouterForLocalUrl(contextCtrl, command)) {
-				return true;
-			}
-			return openCustomUrl("tg://", LocalUrlHandlers(), url, context);
-		}
-		const auto isActiveTg = _lastActivePrimaryWindow
-			&& isTgAccount(&_lastActivePrimaryWindow->account());
-
-		if (!isContextTg && !isActiveTg) {
-			const auto findTelegramAccount = [=, this]() -> Main::Account* {
-				for (const auto account : _domain->orderedAccounts()) {
-					if (account->sessionExists() && isTgAccount(account)) {
-						return account;
-					}
-				}
-				return nullptr;
-			};
-			if (!findTelegramAccount()) {
-				if (_lastActivePrimaryWindow) {
-					_lastActivePrimaryWindow->activate();
-					_lastActivePrimaryWindow->show(Ui::MakeInformBox(
-						tr::lng_owpengram_tg_link_no_account(tr::now)));
-				}
-				return true;
-			}
-			// A Telegram account is logged in: open the link there instead of
-			// asking the user to switch by hand. Switching the active account
-			// must not happen inside this click handler (it can rebuild the
-			// window the click came from -- see openOwpengramUrl), so it is
-			// deferred, and the account is looked up again once it runs.
-			const auto command = urlTrimmed.mid(protocol.size());
-			InvokeQueued(this, [=, this] {
-				const auto account = findTelegramAccount();
-				if (!account) {
-					return;
-				}
-				Window::SessionController *controller = nullptr;
-				if (const auto window = windowFor(
-						{ not_null<Main::Account*>(account) })) {
-					if (&window->account() != account) {
-						_domain->maybeActivate(account);
-					}
-					if (&window->account() == account) {
-						controller = window->sessionController();
-					}
-				}
-				if (!controller) {
-					return;
-				}
-				auto tgCtx = my;
-				tgCtx.sessionWindow = base::make_weak(controller);
-				const auto tgContext = QVariant::fromValue(tgCtx);
-				if (!TryRouterForLocalUrl(controller, command)) {
-					openCustomUrl("tg://", LocalUrlHandlers(), url, tgContext);
-				}
-			});
-			return true;
-		}
-
-		// Already in Telegram context — pick the controller.
-		const auto controller = isContextTg
-			? contextCtrl
-			: _lastActivePrimaryWindow->sessionController();
-
-		if (!controller) {
-			return false;
-		}
-
-		ClickHandlerContext tgCtx = my;
-		tgCtx.sessionWindow = base::make_weak(controller);
-		const auto tgContext = QVariant::fromValue(tgCtx);
-
-		const auto command = urlTrimmed.mid(protocol.size());
-		if (TryRouterForLocalUrl(controller, command)) {
-			return true;
-		}
-		return openCustomUrl("tg://", LocalUrlHandlers(), url, tgContext);
-	}
-	return openCustomUrl("tg://", LocalUrlHandlers(), url, context);
-}
-
-bool Application::openOwpengramUrl(const QString &url, QVariant context) {
-	// owpg://<host>/<rest> — <host> is the server link host (me_url_prefix), <rest>
-	// is the usual t.me path (+invite, username, ...). Route to the matching server
-	// account and reuse the standard tg:// handlers (no official-Telegram guard).
-	const auto protocol = u"owpg://"_q;
-	const auto body = url.mid(protocol.size());
-	const auto slash = body.indexOf('/');
-	if (slash <= 0) {
-		return false;
-	}
-	const auto host = body.left(slash);
-	const auto rest = body.mid(slash + 1);
-	if (rest.isEmpty()) {
-		return false;
-	}
-
-	const auto hostOf = [](not_null<Main::Account*> account) {
-		auto domain = account->mtp().configValues().internalLinksDomain;
-		static const auto kScheme = QRegularExpression(u"^https?://"_q);
-		domain.remove(kScheme);
-		while (domain.endsWith('/')) {
-			domain.chop(1);
-		}
-		return domain;
-	};
-
-	const auto my = context.value<ClickHandlerContext>();
-	const auto activeController = my.sessionWindow.get()
-		? my.sessionWindow.get()
-		: (_lastActivePrimaryWindow
-			? _lastActivePrimaryWindow->sessionController()
-			: nullptr);
-
-	// Find a logged-in account on the link's server: the ACTIVE one if it matches,
-	// otherwise any other account (we switch to it below). This way an owpg:// link
-	// opens on the right account even when a different account is currently active.
-	const auto matchesHost = [&](not_null<Main::Account*> account) {
-		return account->sessionExists()
-			&& hostOf(account).compare(host, Qt::CaseInsensitive) == 0;
-	};
-	Main::Account *target = nullptr;
-	if (activeController
-		&& matchesHost(&activeController->session().account())) {
-		target = &activeController->session().account();
-	} else {
-		for (const auto &account : _domain->orderedAccounts()) {
-			if (matchesHost(account)) {
-				target = account;
-				break;
-			}
-		}
-	}
-
-	// No logged-in account is on this server.
-	if (!target) {
-		if (_lastActivePrimaryWindow) {
-			_lastActivePrimaryWindow->activate();
-			_lastActivePrimaryWindow->show(Ui::MakeInformBox(
-				tr::lng_owpengram_owpg_other_server(tr::now) + u"\n"_q + host));
-		}
-		return true;
-	}
-
-	// Run the link as a tg:// command on the target account's controller, reusing the
-	// standard handlers (no official-Telegram guard).
-	const auto dispatch = [=, this](Window::SessionController *controller) {
-		if (!controller) {
-			return;
-		}
-		const auto tgUrl = Core::TryConvertUrlToLocal(u"https://t.me/"_q + rest);
-		if (!tgUrl.startsWith(u"tg://"_q, Qt::CaseInsensitive)) {
-			return;
-		}
-		auto tgCtx = my;
-		tgCtx.sessionWindow = base::make_weak(controller);
-		const auto tgContext = QVariant::fromValue(tgCtx);
-		const auto command = tgUrl.mid(u"tg://"_q.size());
-		if (!TryRouterForLocalUrl(controller, command)) {
-			openCustomUrl("tg://", LocalUrlHandlers(), tgUrl, tgContext);
-		}
-	};
-
-	// Already on the target account: open right away.
-	if (activeController && target == &activeController->session().account()) {
-		dispatch(activeController);
-		return true;
-	}
-
-	// The link belongs to a DIFFERENT logged-in account. Switching the active account
-	// (which may rebuild windows / show a connecting box) must NOT happen inside this
-	// click handler, or it can use-after-free the window the click came from and crash.
-	// Defer it so the current stack unwinds first, then switch and open. The account is
-	// re-resolved by host inside the deferred call (it may have changed meanwhile).
-	InvokeQueued(this, [=, this] {
-		Main::Account *account = nullptr;
-		for (const auto &a : _domain->orderedAccounts()) {
-			if (a->sessionExists()
-				&& hostOf(a).compare(host, Qt::CaseInsensitive) == 0) {
-				account = a;
-				break;
-			}
-		}
-		if (!account) {
-			return;
-		}
-		Window::SessionController *controller = nullptr;
-		if (const auto window = windowFor({ not_null<Main::Account*>(account) })) {
-			if (&window->account() != account) {
-				_domain->maybeActivate(account);
-			}
-			if (&window->account() == account) {
-				controller = window->sessionController();
-			}
-		}
-		dispatch(controller);
-	});
-	return true;
+	return openCustomUrl("orbit://", LocalUrlHandlers(), url, context);
 }
 
 bool Application::openInternalUrl(const QString &url, QVariant context) {
@@ -1679,7 +1327,7 @@ bool Application::openInternalUrl(const QString &url, QVariant context) {
 }
 
 QString Application::changelogLink() const {
-	return u"https://telegramdesktop.github.io/tdesktop/changelog/"_q;
+	return u"https://getorbit.click/"_q;
 }
 
 bool Application::openCustomUrl(
@@ -2464,45 +2112,9 @@ void Application::RegisterUrlScheme() {
 	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
 		.executable = Platform::ExecutablePathForShortcuts(),
 		.arguments = arguments,
-		.protocol = u"tg"_q,
+		.protocol = u"orbit"_q,
 		.protocolName = Branding::ShortAppName.utf16() + u" Link"_q,
-		.shortAppName = u"tdesktop"_q,
-		.longAppName = QCoreApplication::applicationName(),
-		.displayAppName = AppName.utf16(),
-		.displayAppDescription = AppName.utf16(),
-	});
-
-	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
-		.executable = Platform::ExecutablePathForShortcuts(),
-		.arguments = arguments,
-		.protocol = u"tonsite"_q,
-		.protocolName = u"TonSite Link"_q,
-		.shortAppName = u"tdesktop"_q,
-		.longAppName = QCoreApplication::applicationName(),
-		.displayAppName = AppName.utf16(),
-		.displayAppDescription = AppName.utf16(),
-	});
-
-	// OwpenGram self-hosted link scheme, registered in the OS alongside tg:// so
-	// owpg://<host>/<rest> links open the app from anywhere (any prefix host, no
-	// per-host config). Dispatched by openLocalUrl -> openOwpengramUrl.
-	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
-		.executable = Platform::ExecutablePathForShortcuts(),
-		.arguments = arguments,
-		.protocol = u"owpg"_q,
-		.protocolName = u"OwpenGram Link"_q,
-		.shortAppName = u"tdesktop"_q,
-		.longAppName = QCoreApplication::applicationName(),
-		.displayAppName = AppName.utf16(),
-		.displayAppDescription = AppName.utf16(),
-	});
-
-	base::Platform::RegisterUrlScheme(base::Platform::UrlSchemeDescriptor{
-		.executable = Platform::ExecutablePathForShortcuts(),
-		.arguments = arguments,
-		.protocol = u"ton"_q,
-		.protocolName = u"Ton Link"_q,
-		.shortAppName = u"tdesktop"_q,
+		.shortAppName = u"orbitdesktop"_q,
 		.longAppName = QCoreApplication::applicationName(),
 		.displayAppName = AppName.utf16(),
 		.displayAppDescription = AppName.utf16(),

@@ -15,7 +15,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/application.h"
 #include "main/main_account.h"
 #include "main/main_domain.h"
-#include "owpengram/owpengram_servers.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/wrap/padding_wrap.h"
 #include "ui/widgets/labels.h"
@@ -164,18 +163,10 @@ CloudManager::CloudManager(Instance &langpack)
 	) | rpl::filter([=](Main::Account *account) {
 		return (account != nullptr);
 	}) | rpl::on_next_done([=](Main::Account *account) {
-		const auto scope = Owpengram::ServerScopeKeyForAccount(account);
-		const auto serverChanged = _lastServerScope && (*_lastServerScope != scope);
-		_lastServerScope = scope;
 		*mtpLifetime = account->mtpMainSessionValue(
 		) | rpl::on_next([=](not_null<MTP::Instance*> instance) {
 			_api.emplace(instance);
-			if (serverChanged) {
-				requestLangPackDifference(Pack::Current, true);
-				requestLangPackDifference(Pack::Base, true);
-			} else {
-				resendRequests();
-			}
+			resendRequests();
 		});
 	}, [=] {
 		_api.reset();
@@ -280,9 +271,6 @@ void CloudManager::setSuggestedLanguage(const QString &langCode) {
 }
 
 void CloudManager::setCurrentVersions(int version, int baseVersion) {
-	if (!Owpengram::ShouldUseCloudLangPack()) {
-		return;
-	}
 	const auto check = [&](Pack pack, int version) {
 		if (version > _langpack.version(pack) && !packRequestId(pack)) {
 			requestLangPackDifference(pack);
@@ -296,7 +284,7 @@ void CloudManager::applyLangPackDifference(
 		const MTPLangPackDifference &difference) {
 	Expects(difference.type() == mtpc_langPackDifference);
 
-	if (_langpack.isCustom() || !Owpengram::ShouldUseCloudLangPack()) {
+	if (_langpack.isCustom()) {
 		return;
 	}
 

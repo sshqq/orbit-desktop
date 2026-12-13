@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Serve a fake OwpenGram release feed, to test self-update without publishing.
+"""Serve a fake Orbit release feed, to test self-update without publishing.
 
 The client reads its release feed from OWPENGRAM_UPDATE_URL when that variable
 is set, and expects the shape GitHub's "releases/latest" endpoint returns. This
@@ -8,16 +8,16 @@ JSON and the binary over plain HTTP.
 
 Usage:
 
-    python scripts/fake-update-feed.py out/Release/OwpenGram.exe --build 99
+    python scripts/fake-update-feed.py out/Release/Orbit.exe --build 99
 
 Then start the client with the feed pointed at this server:
 
     # Windows (PowerShell)
     $env:OWPENGRAM_UPDATE_URL = "http://127.0.0.1:8099/latest.json"
-    .\\OwpenGram.exe
+    .\\Orbit.exe
 
     # Linux
-    OWPENGRAM_UPDATE_URL=http://127.0.0.1:8099/latest.json ./OwpenGram
+    OWPENGRAM_UPDATE_URL=http://127.0.0.1:8099/latest.json ./Orbit
 
 The client compares --build against the OWPENGRAM_BUILD it was compiled with,
 so pass something higher than that. A build compiled with OWPENGRAM_BUILD=0

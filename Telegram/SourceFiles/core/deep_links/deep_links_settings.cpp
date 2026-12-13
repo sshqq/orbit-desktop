@@ -80,12 +80,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Core::DeepLinks {
 namespace {
 
-Result ShowLanguageBox(const Context &ctx, const QString &highlightId = QString()) {
+Result ShowLanguageBox(const Context &ctx) {
 	static auto Guard = base::binary_guard();
-	if (!highlightId.isEmpty() && ctx.controller) {
-		ctx.controller->setHighlightControlId(highlightId);
-	}
-	Guard = LanguageBox::Show(ctx.controller, highlightId);
+	Guard = LanguageBox::Show(ctx.controller);
 	return Result::Handled;
 }
 
@@ -381,28 +378,6 @@ void RegisterSettingsHandlers(Router &router) {
 	});
 
 	router.add(u"settings"_q, {
-		.path = u"my-profile/posts"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->setHighlightControlId(u"my-profile/posts"_q);
-			return ShowMyProfile(ctx);
-		}},
-	});
-
-	router.add(u"settings"_q, {
-		.path = u"my-profile/posts/add-album"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->setHighlightControlId(u"my-profile/posts/add-album"_q);
-			return ShowMyProfile(ctx);
-		}},
-	});
-
-	router.add(u"settings"_q, {
 		.path = u"my-profile/gifts"_q,
 		.action = CodeBlock{ [](const Context &ctx) {
 			if (!ctx.controller) {
@@ -410,19 +385,6 @@ void RegisterSettingsHandlers(Router &router) {
 			}
 			ctx.controller->showSection(
 				Info::PeerGifts::Make(ctx.controller->session().user()));
-			return Result::Handled;
-		}},
-	});
-
-	router.add(u"settings"_q, {
-		.path = u"my-profile/archived-posts"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			if (!ctx.controller) {
-				return Result::NeedsAuth;
-			}
-			ctx.controller->showSection(Info::Stories::Make(
-				ctx.controller->session().user(),
-				Info::Stories::ArchiveId()));
 			return Result::Handled;
 		}},
 	});
@@ -1564,30 +1526,6 @@ void RegisterSettingsHandlers(Router &router) {
 	});
 
 	router.add(u"settings"_q, {
-		.path = u"language/show-button"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			return ShowLanguageBox(ctx, u"language/show-button"_q);
-		}},
-		.requiresAuth = false,
-	});
-
-	router.add(u"settings"_q, {
-		.path = u"language/translate-chats"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			return ShowLanguageBox(ctx, u"language/translate-chats"_q);
-		}},
-		.requiresAuth = false,
-	});
-
-	router.add(u"settings"_q, {
-		.path = u"language/do-not-translate"_q,
-		.action = CodeBlock{ [](const Context &ctx) {
-			return ShowLanguageBox(ctx, u"language/do-not-translate"_q);
-		}},
-		.requiresAuth = false,
-	});
-
-	router.add(u"settings"_q, {
 		.path = u"premium"_q,
 		.action = SettingsSection{ ::Settings::PremiumId() },
 	});
@@ -2156,8 +2094,8 @@ QString SettingsDeepLink(
 	};
 	const auto url = [](const QString &path) {
 		return path.isEmpty()
-			? u"tg://settings"_q
-			: (u"tg://settings/"_q + path);
+			? u"orbit://settings"_q
+			: (u"orbit://settings/"_q + path);
 	};
 	if (!controlId.isEmpty()) {
 		const auto control = router.findPath(u"settings"_q, [&](

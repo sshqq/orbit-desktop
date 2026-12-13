@@ -24,7 +24,7 @@ for arg in "$@"; do
 done
 
 if [ -z "$CONFIGURATION" ]; then
-    echo "OwpenGram Desktop build"
+    echo "Orbit Desktop build"
     echo "Repo: $ROOT"
     echo ""
     while [ -z "$CONFIGURATION" ]; do

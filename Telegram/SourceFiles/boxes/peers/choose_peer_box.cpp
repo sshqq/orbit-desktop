@@ -87,9 +87,6 @@ using RightsMap = std::vector<std::pair<ChatAdminRight, tr::phrase<>>>;
 		{ Flag::ManageCall, tr::lng_request_group_manage_video_chats },
 		{ Flag::Anonymous, tr::lng_request_group_anonymous },
 		{ Flag::AddAdmins, tr::lng_request_group_add_admins },
-		{ Flag::PostStories, tr::lng_request_group_post_stories },
-		{ Flag::EditStories, tr::lng_request_group_edit_stories },
-		{ Flag::DeleteStories, tr::lng_request_group_delete_stories },
 	};
 }
 
@@ -105,9 +102,6 @@ using RightsMap = std::vector<std::pair<ChatAdminRight, tr::phrase<>>>;
 		{ Flag::ManageDirect, tr::lng_request_channel_manage_direct },
 		{ Flag::AddAdmins, tr::lng_request_channel_add_admins },
 		{ Flag::BanUsers, tr::lng_request_group_ban_users },
-		{ Flag::PostStories, tr::lng_request_channel_post_stories },
-		{ Flag::EditStories, tr::lng_request_channel_edit_stories },
-		{ Flag::DeleteStories, tr::lng_request_channel_delete_stories },
 	};
 }
 

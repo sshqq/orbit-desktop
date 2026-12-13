@@ -1,0 +1,22 @@
+[Desktop Entry]
+Name=Orbit
+Comment=New era of messaging
+TryExec=Orbit
+Exec=Orbit -- %U
+Icon=click.getorbit.desktop
+Terminal=false
+StartupWMClass=click.getorbit.desktop
+Type=Application
+Categories=Chat;Network;InstantMessaging;Qt;
+MimeType=x-scheme-handler/orbit;
+Keywords=orbit;chat;im;messaging;messenger;
+Actions=quit;
+DBusActivatable=true
+SingleMainWindow=true
+X-GNOME-UsesNotifications=true
+X-GNOME-SingleWindow=true
+
+[Desktop Action quit]
+Exec=Orbit -quit
+Name=Quit Orbit
+Icon=application-exit

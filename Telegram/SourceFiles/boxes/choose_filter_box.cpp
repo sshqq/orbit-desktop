@@ -534,8 +534,8 @@ History *HistoryFromMimeData(
 		auto text = mime->text().trimmed();
 		if (text.startsWith('@')) {
 			text = text.mid(1);
-		} else if (text.startsWith(u"https://t.me/"_q)) {
-			text = text.mid(13);
+		} else if (text.startsWith(u"https://getorbit.click/"_q)) {
+			text = text.mid(u"https://getorbit.click/"_q.size());
 		} else {
 			return nullptr;
 		}

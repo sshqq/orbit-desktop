@@ -1,6 +1,6 @@
 ## Build instructions for macOS
 
-### OwpenGram: one command
+### Orbit: one command
 
 From the repo root on a Mac with Xcode and Homebrew installed (see "Clone
 source code and prepare libraries" below for the brew packages), with your
@@ -9,7 +9,7 @@ source code and prepare libraries" below for the brew packages), with your
     OWPENGRAM_BUILD=10.1 ./build-mac.sh --release
 
 The command does everything: it builds the libraries into `../Libraries`, configures, compiles a universal
-(arm64 + x86_64) app, and packages `out/package/OwpenGram-macos.dmg`, `.zip`
+(arm64 + x86_64) app, and packages `out/package/Orbit-macos.dmg`, `.zip`
 and `SHA256SUMS.txt` (stripped, ad-hoc signed, not notarized). While it runs,
 a live progress page is served on `http://<this-mac>:8090` (`--no-monitor` to
 skip); the full log is `logs/build-mac.log`. See `scripts/build-mac.sh --help`

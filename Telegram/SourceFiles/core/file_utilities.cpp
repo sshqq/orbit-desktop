@@ -146,7 +146,7 @@ bool IsUrlSchemeAllowed(const QString &scheme) {
 		u"itmss"_q,
 		u"mailto"_q,
 		u"tel"_q,
-		u"tg"_q,
+		u"orbit"_q,
 		u"ton"_q,
 		u"tonsite"_q,
 	};

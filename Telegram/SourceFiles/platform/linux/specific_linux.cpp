@@ -52,6 +52,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 namespace {
 
+[[nodiscard]] bool IsPackagedInstall() {
+	const auto dir = cExeDir();
+	return (dir == u"/usr/bin/"_q)
+		|| (dir == QDir::homePath() + u"/.local/bin/"_q);
+}
+
 using namespace gi::repository;
 namespace GObject = gi::repository::GObject;
 using namespace Platform;
@@ -268,7 +274,7 @@ bool GenerateDesktopFile(
 	DEBUG_LOG(("App Info: placing .desktop file to %1").arg(targetPath));
 	if (!QDir(targetPath).exists()) QDir().mkpath(targetPath);
 
-	const auto sourceFile = u":/misc/org.owpengram.desktop.desktop"_q;
+	const auto sourceFile = u":/misc/click.getorbit.desktop.desktop"_q;
 	const auto targetFile = targetPath
 		+ QGuiApplication::desktopFileName()
 		+ u".desktop"_q;
@@ -399,10 +405,8 @@ bool GenerateDesktopFile(
 			| QFileDevice::ExeGroup
 			| QFileDevice::ExeOther);
 
-	if (!Core::UpdaterDisabled()) {
+	if (!IsPackagedInstall()) {
 		DEBUG_LOG(("App Info: removing old .desktop files"));
-		QFile::remove(u"%1telegram.desktop"_q.arg(targetPath));
-		QFile::remove(u"%1telegramdesktop.desktop"_q.arg(targetPath));
 
 		const auto appimagePath = u"file://%1%2"_q.arg(
 			cExeDir(),
@@ -483,19 +487,6 @@ bool GenerateServiceFile(bool silent = false) {
 		return false;
 	}
 
-	if (!Core::UpdaterDisabled()
-			&& !Core::Launcher::Instance().customWorkingDir()) {
-		DEBUG_LOG(("App Info: removing old D-Bus service files"));
-
-		char md5Hash[33] = { 0 };
-		const auto d = QFile::encodeName(QDir(cWorkingDir()).absolutePath());
-		hashMd5Hex(d.constData(), d.size(), md5Hash);
-
-		QFile::remove(u"%1org.telegram.desktop._%2.service"_q.arg(
-			targetPath,
-			md5Hash));
-	}
-
 	XdgDBus::DBusProxy::new_for_bus(
 		Gio::BusType::SESSION_,
 		Gio::DBusProxyFlags::NONE_,
@@ -519,9 +510,9 @@ void InstallLauncher() {
 	static const auto DisabledByEnv = !qEnvironmentVariableIsEmpty(
 		"DESKTOPINTEGRATION");
 
-	// don't update desktop file for alpha version or if updater is disabled
+	// The package ships its own desktop file.
 	if (cAlphaVersion()
-			|| Core::UpdaterDisabled()
+			|| IsPackagedInstall()
 			|| KSandbox::isInside()
 			|| DisabledByEnv) {
 		return;
@@ -541,7 +532,6 @@ void InstallLauncher() {
 
 	const auto icon = appIcons + ApplicationIconName() + u".png"_q;
 	QFile::remove(icon);
-	QFile::remove(icons + u"telegram.png"_q);
 	if (QFile::copy(u":/gui/art/logo_256.png"_q, icon)) {
 		DEBUG_LOG(("App Info: Icon copied to '%1'").arg(icon));
 	}
@@ -746,7 +736,7 @@ bool SkipTaskbarSupported() {
 }
 
 QString ExecutablePathForShortcuts() {
-	if (Core::UpdaterDisabled()) {
+	if (IsPackagedInstall()) {
 		const auto &arguments = Core::Launcher::Instance().arguments();
 		if (!arguments.isEmpty()) {
 			const auto result = QFileInfo(arguments.first()).fileName();
@@ -762,19 +752,6 @@ QString ExecutablePathForShortcuts() {
 } // namespace Platform
 
 QString psAppDataPath() {
-	// Previously we used ~/.TelegramDesktop, so look there first.
-	// If we find data there, we should still use it.
-	auto home = QDir::homePath();
-	if (!home.isEmpty()) {
-		auto oldPath = home + u"/.TelegramDesktop/"_q;
-		auto oldSettingsBase = oldPath + u"tdata/settings"_q;
-		if (QFile::exists(oldSettingsBase + '0')
-			|| QFile::exists(oldSettingsBase + '1')
-			|| QFile::exists(oldSettingsBase + 's')) {
-			return oldPath;
-		}
-	}
-
 	return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + '/';
 }
 
@@ -817,11 +794,8 @@ void start() {
 
 		const auto appId = Branding::LinuxAppId.utf16();
 
-		// The .deb installs /usr/bin/OwpenGram together with
-		// /usr/share/applications/<appId>.desktop; a hashed id there gave the
-		// menu a second, self-created "OwpenGram" entry next to the package's.
-		const auto packaged = (cExeDir() == u"/usr/bin/"_q);
-		if (!Core::UpdaterDisabled() && !packaged) {
+		// A hashed id would add a second menu entry next to the package's.
+		if (!IsPackagedInstall()) {
 			return appId
 				+ u"._%1"_q.arg(
 					Core::Launcher::Instance().instanceHash().constData());

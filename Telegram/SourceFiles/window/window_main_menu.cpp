@@ -11,7 +11,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "base/event_filter.h"
 #include "base/qt_signal_producer.h"
 #include "boxes/about_box.h"
-#include "boxes/owpengram_server_details_box.h"
 #include "core/update_channel.h"
 #include "boxes/peer_list_controllers.h"
 #include "boxes/premium_preview_box.h"
@@ -40,7 +39,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "main/main_domain.h"
 #include "main/main_session.h"
 #include "main/main_session_settings.h"
-#include "owpengram/owpengram_servers.h"
 #include "mtproto/mtproto_config.h"
 #include "settings/sections/settings_advanced.h"
 #include "settings/sections/settings_calls.h"
@@ -348,7 +346,6 @@ MainMenu::MainMenu(
 , _footer(_inner->add(object_ptr<Ui::RpWidget>(_inner.get())))
 , _telegram(
 	Ui::CreateChild<Ui::FlatLabel>(_footer.get(), st::mainMenuTelegramLabel))
-, _server(Ui::CreateChild<Ui::FlatLabel>(_footer.get(), st::mainMenuServerLabel))
 , _version(AddVersionLabel(_footer)) {
 	setAttribute(Qt::WA_OpaquePaintEvent);
 
@@ -383,9 +380,6 @@ MainMenu::MainMenu(
 		_version->resizeToWidth(width);
 		_version->moveToLeft(left, bottom - _version->height());
 		bottom -= _version->height() + st::mainMenuServerSkip;
-		_server->resizeToWidth(width);
-		_server->moveToLeft(left, bottom - _server->height());
-		bottom -= _server->height() + st::mainMenuServerSkip;
 		_telegram->resizeToWidth(width);
 		_telegram->moveToLeft(left, bottom - _telegram->height());
 	};
@@ -428,7 +422,6 @@ MainMenu::MainMenu(
 			controller->show(Box(AboutBox));
 		}));
 
-	setupServerFooter();
 
 	rpl::combine(
 		_toggleAccounts->rightSkipValue(),
@@ -527,7 +520,7 @@ void MainMenu::setupArchive() {
 	const auto checkArchive = [=] {
 		const auto f = folder();
 		return f
-			&& (!f->chatsList()->empty() || f->storiesCount() > 0)
+			&& !f->chatsList()->empty()
 			&& controller->session().settings().archiveInMainMenu();
 	};
 
@@ -589,15 +582,10 @@ void MainMenu::setupArchive() {
 		return Badge::UnreadBadge{ state.unreadCounter, true };
 	}));
 
-	rpl::merge(
-		controller->session().data().chatsListChanges(
-		) | rpl::filter([](Data::Folder *folder) {
-			return folder && (folder->id() == Data::Folder::kId);
-		}) | rpl::to_empty,
-		controller->session().data().stories().sourcesChanged(
-			Data::StorySourcesList::Hidden
-		)
-	) | rpl::on_next([=] {
+	controller->session().data().chatsListChanges(
+	) | rpl::filter([](Data::Folder *folder) {
+		return folder && (folder->id() == Data::Folder::kId);
+	}) | rpl::on_next([=] {
 		const auto isArchiveVisible = checkArchive();
 		wrap->toggle(isArchiveVisible, anim::type::normal);
 		if (!isArchiveVisible) {
@@ -828,32 +816,6 @@ void MainMenu::setupMenu() {
 			_nightThemeSwitches.fire_copy(*darkMode);
 		}
 	}, _nightThemeToggle->lifetime());
-}
-
-void MainMenu::setupServerFooter() {
-	updateServerFooter();
-	_server->setLinksTrusted();
-	_server->setLink(
-		1,
-		std::make_shared<LambdaClickHandler>([=] {
-			const auto server = Owpengram::CurrentServerForAccount(
-				&_controller->session().account());
-			_controller->show(Box<ServerDetailsBox>(
-				server,
-				nullptr,
-				nullptr));
-		}));
-}
-
-void MainMenu::updateServerFooter() {
-	const auto server = Owpengram::CurrentServerForAccount(
-		&_controller->session().account());
-	const auto endpoint = server.host
-		+ u":"_q
-		+ QString::number(server.port);
-	_server->setMarkedText(tr::link(
-		server.name + u"\n"_q + endpoint,
-		1));
 }
 
 void MainMenu::resizeEvent(QResizeEvent *e) {

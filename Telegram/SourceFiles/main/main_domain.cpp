@@ -20,7 +20,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/mtproto_dc_options.h"
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
-#include "owpengram/owpengram_servers.h"
 #include "storage/storage_domain.h"
 #include "storage/storage_account.h"
 #include "storage/localstorage.h"
@@ -370,9 +369,6 @@ void Domain::addActivated(MTP::Environment environment, bool newWindow) {
 			activate(account);
 		}
 	};
-	// The Telegram free/premium limit (maxAccounts) only applies to Telegram
-	// accounts and is enforced when the server is chosen in the intro. Here we
-	// only respect the hard total cap so accounts of any server can be added.
 	if (accounts().size() < kMaxTotalAccounts) {
 		added(add(environment));
 	} else {
@@ -615,31 +611,8 @@ void Domain::scheduleWriteAccounts() {
 	});
 }
 
-bool Domain::AccountIsTelegram(not_null<Account*> account) {
-	return Owpengram::CurrentServerForAccount(account).isTelegram;
-}
-
-int Domain::telegramAccountsCount() const {
-	auto result = 0;
-	for (const auto &[index, account] : _accounts) {
-		if (account->sessionExists() && AccountIsTelegram(account.get())) {
-			++result;
-		}
-	}
-	return result;
-}
-
 int Domain::maxAccounts() const {
-	// Only Telegram accounts count toward the limit, and only Telegram premium
-	// accounts raise it (custom self-hosted accounts are unlimited otherwise).
-	const auto premiumCount = ranges::count_if(accounts(), [](
-			const Main::Domain::AccountWithIndex &d) {
-		return d.account->sessionExists()
-			&& AccountIsTelegram(d.account.get())
-			&& (d.account->session().premium()
-				|| d.account->session().isTestMode());
-	});
-	return std::min(int(premiumCount) + kMaxAccounts, kPremiumMaxAccounts);
+	return kMaxTotalAccounts;
 }
 
 rpl::producer<int> Domain::maxAccountsChanges() const {

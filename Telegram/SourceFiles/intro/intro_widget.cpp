@@ -7,10 +7,8 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "intro/intro_widget.h"
 
-#include "intro/intro_start.h"
 #include "intro/intro_phone.h"
 #include "intro/intro_qr.h"
-#include "intro/intro_server_select.h"
 #include "intro/intro_code.h"
 #include "intro/intro_signup.h"
 #include "intro/intro_password_check.h"
@@ -26,7 +24,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history_item.h"
 #include "data/data_user.h"
 #include "data/components/promo_suggestions.h"
-#include "countries/countries_instance.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/text/format_values.h" // Ui::FormatPhone
 #include "ui/text/text_utilities.h"
@@ -44,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "window/section_widget.h"
-#include "base/platform/base_platform_info.h"
 #include "api/api_text_entities.h"
 #include "styles/style_layers.h"
 #include "styles/style_intro.h"
@@ -54,20 +50,6 @@ namespace Intro {
 namespace {
 
 using namespace ::Intro::details;
-
-[[nodiscard]] QString ComputeNewAccountCountry() {
-	if (const auto parent
-		= Core::App().domain().maybeLastOrSomeAuthedAccount()) {
-		if (const auto session = parent->maybeSession()) {
-			const auto iso = Countries::Instance().countryISO2ByPhone(
-				session->user()->phone());
-			if (!iso.isEmpty()) {
-				return iso;
-			}
-		}
-	}
-	return Platform::SystemCountry();
-}
 
 } // namespace
 
@@ -101,10 +83,10 @@ Widget::Widget(
 	_settings->entity()->setTextTransform(Ui::RoundButtonTextTransform::ToUpper);
 	controller->setDefaultFloatPlayerDelegate(floatPlayerDelegate());
 
-	getData()->country = ComputeNewAccountCountry();
+	getData()->country = u"XO"_q;
 	getData()->enterPoint = point;
-	getData()->requestNearestDc = [=] { getNearestDC(); };
 
+	_account->destroyStaleAuthorizationKeys();
 	_account->mtpValue(
 	) | rpl::on_next([=](not_null<MTP::Instance*> instance) {
 		_api.emplace(instance);
@@ -112,17 +94,11 @@ Widget::Widget(
 	}, lifetime());
 
 	switch (point) {
-	case EnterPoint::Start:
-		appendStep(new StartWidget(this, _account, getData()));
-		break;
 	case EnterPoint::Phone:
 		appendStep(new PhoneWidget(this, _account, getData()));
 		break;
 	case EnterPoint::Qr:
-		appendStep(new StartWidget(this, _account, getData()));
-		break;
-	case EnterPoint::ServerSelect:
-		appendStep(new ServerSelectWidget(this, _account, getData()));
+		appendStep(new QrWidget(this, _account, getData()));
 		break;
 	default: Unexpected("Enter point in Intro::Widget::Widget.");
 	}
@@ -487,11 +463,6 @@ void Widget::appendStep(Step *step) {
 	step->setShowTermsCallback([=] {
 		showTerms();
 	});
-	step->setCancelNearestDcCallback([=] {
-		if (_api) {
-			_api->request(base::take(_nearestDcRequestId)).cancel();
-		}
-	});
 	step->setAcceptTermsCallback([=](Fn<void()> callback) {
 		acceptTerms(callback);
 	});
@@ -637,27 +608,6 @@ void Widget::resetAccount() {
 		.confirmText = tr::lng_signin_reset(),
 		.confirmStyle = &st::attentionBoxButton,
 	}));
-}
-
-void Widget::getNearestDC() {
-	if (!_api) {
-		return;
-	}
-	_nearestDcRequestId = _api->request(MTPhelp_GetNearestDc(
-	)).done([=](const MTPNearestDc &result) {
-		_nearestDcRequestId = 0;
-		const auto &nearest = result.c_nearestDc();
-		DEBUG_LOG(("Got nearest dc, country: %1, nearest: %2, this: %3"
-			).arg(qs(nearest.vcountry())
-			).arg(nearest.vnearest_dc().v
-			).arg(nearest.vthis_dc().v));
-		_account->suggestMainDcId(nearest.vnearest_dc().v);
-		const auto nearestCountry = qs(nearest.vcountry());
-		if (getData()->country != nearestCountry) {
-			getData()->country = nearestCountry;
-			getData()->updated.fire({});
-		}
-	}).send();
 }
 
 void Widget::showTerms(Fn<void()> callback) {
@@ -866,7 +816,8 @@ void Widget::updateControlsGeometry() {
 	if (_changeLanguage) {
 		_changeLanguage->moveToLeft(
 			(width() - _changeLanguage->width()) / 2,
-			_next->y() + _next->height() + _changeLanguage->height());
+			getStep()->languageLinkTop().value_or(
+				_next->y() + _next->height() + _changeLanguage->height()));
 	}
 	if (_resetAccount) {
 		_resetAccount->moveToLeft(
@@ -904,11 +855,6 @@ void Widget::backRequested() {
 	} else if (const auto parent
 		= Core::App().domain().maybeLastOrSomeAuthedAccount()) {
 		Core::App().domain().activate(parent);
-	} else {
-		moveToStep(
-			Ui::CreateChild<StartWidget>(this, _account, getData()),
-			StackAction::Replace,
-			Animate::Back);
 	}
 }
 

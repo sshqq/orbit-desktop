@@ -628,43 +628,6 @@ void BuildHelpSection(SectionBuilder &builder) {
 		});
 	}
 
-	// Features and Ask a Question lead to Telegram's own pages and support,
-	// so they stay limited to accounts on the official Telegram server.
-	if (::Main::Domain::AccountIsTelegram(&session->account())) {
-		builder.addButton({
-			.id = u"main/features"_q,
-			.title = tr::lng_settings_features(),
-			.icon = { &st::menuIconEmojiObjects },
-			.onClick = [] {
-				UrlClickHandler::Open(tr::lng_telegram_features_url(tr::now));
-			},
-			.keywords = { u"tips"_q, u"tutorial"_q },
-		});
-
-		builder.addButton({
-			.id = u"main/ask-question"_q,
-			.title = tr::lng_settings_ask_question(),
-			.icon = { &st::menuIconDiscussion },
-			.onClick = [=] { OpenAskQuestionConfirm(controller); },
-			.keywords = { u"contact"_q, u"feedback"_q },
-		});
-	}
-	builder.addSkip();
-
-	// Separate block: a link to the OwpenGram project on GitHub.
-	builder.addDivider();
-	builder.addSkip();
-	builder.addButton({
-		.id = u"main/owpengram-github"_q,
-		.title = rpl::single(u"OwpenGram"_q),
-		.icon = { &st::menuIconGithub },
-		.onClick = [] {
-			UrlClickHandler::Open(
-				u"https://github.com/owpengram/owpengram-server"_q);
-		},
-		.keywords = { u"github"_q, u"source"_q, u"project"_q },
-	});
-
 	builder.addSkip();
 }
 
@@ -846,7 +809,7 @@ const auto kMeta = BuildHelper({
 			.title = tr::lng_profile_set_photo_for(tr::now),
 			.keywords = { u"photo"_q, u"avatar"_q, u"picture"_q, u"profile"_q },
 			.icon = { &st::menuIconProfile },
-			.deeplink = u"tg://settings/profile-photo"_q,
+			.deeplink = u"orbit://settings/profile-photo"_q,
 		};
 	});
 

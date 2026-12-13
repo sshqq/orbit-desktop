@@ -307,7 +307,6 @@ private:
 	void addToggleMuteSubmenu(bool addSeparator);
 	void addSupportInfo();
 	void addInfo();
-	void addStoryArchive();
 	void addNewWindow(bool addSeparator = true);
 	void addUngroup();
 	void addToggleFolder();
@@ -330,7 +329,6 @@ private:
 	void addDirectMessages();
 	void addToggleTopicClosed();
 	void addExportChat();
-	void addTranslate();
 	void addReport();
 	void addNewContact();
 	void addShareContact();
@@ -654,22 +652,6 @@ void Filler::addInfo() {
 			}
 		}
 	}, infoPeer->isUser() ? &st::menuIconProfile : &st::menuIconInfo);
-}
-
-void Filler::addStoryArchive() {
-	const auto channel = _peer ? _peer->asChannel() : nullptr;
-	if (!channel || !channel->canEditStories()) {
-		return;
-	}
-	const auto controller = _controller;
-	const auto weak = base::make_weak(_thread);
-	_addAction(tr::lng_stories_archive_button(tr::now), [=] {
-		if ([[maybe_unused]] const auto strong = weak.get()) {
-			controller->showSection(Info::Stories::Make(
-				channel,
-				Info::Stories::ArchiveId()));
-		}
-	}, &st::menuIconStoriesArchiveSection);
 }
 
 void Filler::addToggleFolder() {
@@ -1080,23 +1062,6 @@ void Filler::addExportChat() {
 		&st::menuIconExport);
 }
 
-void Filler::addTranslate() {
-	if (_peer->translationFlag() != PeerData::TranslationFlag::Disabled
-		|| !_peer->session().premium()
-		|| !Core::App().settings().translateChatEnabled()) {
-		return;
-	}
-	const auto history = _peer->owner().historyLoaded(_peer);
-	if (!history
-		|| !history->translateOfferedFrom()
-		|| history->translatedTo()) {
-		return;
-	}
-	_addAction(tr::lng_context_translate(tr::now), [=] {
-		history->peer->saveTranslationDisabled(false);
-	}, &st::menuIconTranslate);
-}
-
 void Filler::addReport() {
 	const auto chat = _peer->asChat();
 	const auto channel = _peer->asChannel();
@@ -1333,8 +1298,7 @@ void Filler::addViewStatistics() {
 			}, &st::menuIconStats);
 		}
 		if (canGetStats
-			|| channel->amCreator()
-			|| channel->canPostStories()) {
+			|| channel->amCreator()) {
 			_addAction(tr::lng_boosts_title(tr::now), [=] {
 				if ([[maybe_unused]] const auto strong = weak.get()) {
 					controller->showSection(Info::Boosts::Make(peer));
@@ -1940,7 +1904,6 @@ void Filler::fillHistoryActions() {
 	addInfo();
 	addViewAsTopics();
 	addManageChat();
-	addStoryArchive();
 	addSupportInfo();
 	addBoostChat();
 	addCreatePoll();
@@ -1950,7 +1913,6 @@ void Filler::fillHistoryActions() {
 	addViewDiscussion();
 	addDirectMessages();
 	addExportChat();
-	addTranslate();
 	addReport();
 	addClearHistory();
 	addDeleteChat();
@@ -1968,7 +1930,6 @@ void Filler::fillProfileActions() {
 	addSendGift();
 	addSendMoney();
 	addViewStatistics();
-	addStoryArchive();
 	addManageChat();
 	addSetPersonalChannel();
 	addTopicLink();

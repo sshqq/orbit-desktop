@@ -332,9 +332,6 @@ void ControllerObject::fillExportSteps() {
 	if (_settings.types & Type::Userpics) {
 		_steps.push_back(Step::Userpics);
 	}
-	if (_settings.types & Type::Stories) {
-		_steps.push_back(Step::Stories);
-	}
 	if (_settings.types & Type::ProfileMusic) {
 		_steps.push_back(Step::ProfileMusic);
 	}
@@ -370,9 +367,6 @@ void ControllerObject::fillSubstepsInSteps(const ApiWrap::StartInfo &info) {
 	}
 	if (_settings.types & Settings::Type::Userpics) {
 		push(Step::Userpics, 1);
-	}
-	if (_settings.types & Settings::Type::Stories) {
-		push(Step::Stories, 1);
 	}
 	if (_settings.types & Settings::Type::ProfileMusic) {
 		push(Step::ProfileMusic, 1);

@@ -637,8 +637,7 @@ Domain::StartModernResult Domain::startModern(
 
 	auto tried = base::flat_set<int>();
 	// Key: (sessionId, serverId) — same userId on different servers is NOT a duplicate.
-	using SessionKey = std::pair<uint64, QString>;
-	auto sessions = base::flat_set<SessionKey>();
+	auto sessions = base::flat_set<uint64>();
 	auto active = 0;
 	for (auto i = 0; i != count; ++i) {
 		auto index = qint32();
@@ -653,18 +652,7 @@ Domain::StartModernResult Domain::startModern(
 			auto config = account->prepareToStart(_localKey);
 			const auto sessionId = account->willHaveSessionUniqueId(
 				config.get());
-			const auto serverSel = account->local().readOwpengramServer();
-			// Identify the server by its real endpoint, not just the profile
-			// id: two OwpenGram instances can both use id "official" while
-			// pointing at different hosts (local vs VPS). Same userId on a
-			// different endpoint is NOT a duplicate.
-			const auto serverId = serverSel
-				? (serverSel->id
-					+ u"|"_q + serverSel->host.toLower()
-					+ u":"_q + QString::number(serverSel->port))
-				: QString();
-			const auto key = SessionKey(sessionId, serverId);
-			if (!sessions.contains(key)
+			if (!sessions.contains(sessionId)
 				&& (sessionId != 0 || (sessions.empty() && i + 1 == count))) {
 				if (sessions.empty()) {
 					active = index;
@@ -674,7 +662,7 @@ Domain::StartModernResult Domain::startModern(
 					.index = index,
 					.account = std::move(account)
 				});
-				sessions.emplace(key);
+				sessions.emplace(sessionId);
 			}
 		}
 	}

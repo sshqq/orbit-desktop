@@ -38,14 +38,7 @@ public:
 
 	static constexpr auto kMaxAccounts = 3;
 	static constexpr auto kPremiumMaxAccounts = 6;
-	// Not a business rule like kMaxAccounts/kPremiumMaxAccounts (the real
-	// Telegram free/premium limit, enforced separately via
-	// telegramAccountsCount() and only counting official Telegram accounts) --
-	// this is just a defensive upper bound for array/index sizing and detecting
-	// corrupted on-disk account data (see Storage::Domain::start). Self-hosted
-	// accounts are meant to be effectively unlimited, so this is set far above
-	// any real usage rather than removed outright, which would turn a corrupted
-	// accounts-count byte into an unbounded allocation/loop on load.
+	// Bounds array sizes and detects a corrupted saved accounts count.
 	static constexpr auto kMaxTotalAccounts = 50;
 
 	explicit Domain(const QString &dataName);
@@ -90,10 +83,6 @@ public:
 	[[nodiscard]] rpl::producer<> accountsChanges() const;
 	[[nodiscard]] Account *maybeLastOrSomeAuthedAccount();
 	[[nodiscard]] int accountsAuthedCount() const;
-	// Authorized accounts on the official Telegram server (custom self-hosted
-	// servers are excluded). This is the count the Telegram limit applies to.
-	[[nodiscard]] int telegramAccountsCount() const;
-	[[nodiscard]] static bool AccountIsTelegram(not_null<Account*> account);
 
 	// Expects(started());
 	[[nodiscard]] Account &active() const;

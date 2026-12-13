@@ -146,7 +146,6 @@ void AddFeaturesList(
 	const auto lowMax = std::max({
 		features.linkLogoLevel,
 		features.profileIconLevel,
-		features.autotranslateLevel,
 		features.transcribeLevel,
 		features.emojiPackLevel,
 		features.emojiStatusLevel,
@@ -287,14 +286,6 @@ void AddFeaturesList(
 				tr::rich
 			), st::boostFeatureCustomReactions);
 		}
-		add(
-			tr::lng_feature_stories(lt_count, rpl::single(1. * i), tr::rich),
-			st::boostFeatureStories);
-		if (!group && i >= features.autotranslateLevel) {
-			add(
-				tr::lng_feature_autotranslate(tr::rich),
-				st::boostFeatureAutoTranslate);
-		}
 		if (group && i >= features.transcribeLevel) {
 			add(
 				tr::lng_feature_transcribe(tr::rich),
@@ -400,10 +391,6 @@ void BoostBox(
 		const auto left = (counters.nextLevelBoosts > now)
 			? (counters.nextLevelBoosts - now)
 			: 0;
-		auto post = tr::lng_boost_channel_post_stories(
-			lt_count,
-			rpl::single(float64(counters.level + (left ? 1 : 0))),
-			tr::rich);
 		return (lifting > 1)
 			? tr::lng_boost_group_lift_restrictions_many(
 				lt_count,
@@ -429,8 +416,6 @@ void BoostBox(
 						: tr::lng_boost_channel_reached_more)(
 							lt_count,
 							rpl::single(float64(counters.level)),
-							lt_post,
-							std::move(post),
 							tr::rich)))
 			: tr::lng_boost_channel_needs_unlock(
 				lt_count,

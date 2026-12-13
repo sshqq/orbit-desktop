@@ -237,13 +237,11 @@ using Order = std::vector<QString>;
 
 [[nodiscard]] Order FallbackOrder() {
 	return Order{
-		u"stories"_q,
 		u"more_upload"_q,
 		u"double_limits"_q,
 		u"last_seen"_q,
 		u"voice_to_text"_q,
 		u"faster_download"_q,
-		u"translations"_q,
 		u"animated_emoji"_q,
 		u"emoji_status"_q,
 		u"saved_tags"_q,
@@ -309,15 +307,6 @@ using Order = std::vector<QString>;
 				tr::lng_premium_summary_subtitle_peer_colors(),
 				tr::lng_premium_summary_about_peer_colors(),
 				PremiumFeature::PeerColors,
-			},
-		},
-		{
-			u"stories"_q,
-			Entry{
-				&st::settingsPremiumIconStories,
-				tr::lng_premium_summary_subtitle_stories(),
-				tr::lng_premium_summary_about_stories(),
-				PremiumFeature::Stories,
 			},
 		},
 		{
@@ -426,15 +415,6 @@ using Order = std::vector<QString>;
 				tr::lng_premium_summary_subtitle_animated_userpics(),
 				tr::lng_premium_summary_about_animated_userpics(),
 				PremiumFeature::AnimatedUserpics,
-			},
-		},
-		{
-			u"translations"_q,
-			Entry{
-				&st::settingsPremiumIconTranslations,
-				tr::lng_premium_summary_subtitle_translation(),
-				tr::lng_premium_summary_about_translation(),
-				PremiumFeature::RealTimeTranslation,
 			},
 		},
 		{
@@ -1706,7 +1686,7 @@ void StartPremiumPayment(
 			.startAutoSubmit = true,
 		});
 	} else if (!slug.isEmpty()) {
-		UrlClickHandler::Open("https://t.me/$" + slug);
+		UrlClickHandler::Open("https://getorbit.click/$" + slug);
 	}
 }
 

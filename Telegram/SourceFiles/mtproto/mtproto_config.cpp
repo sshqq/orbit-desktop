@@ -187,6 +187,8 @@ std::unique_ptr<Config> Config::FromSerialized(const QByteArray &serialized) {
 	read(legacyPinnedDialogsCountMax);
 	read(legacyPinnedDialogsInFolderMax);
 	read(raw->_fields.internalLinksDomain);
+	raw->_fields.internalLinksDomain = ConfigFields(
+		raw->_dcOptions.environment()).internalLinksDomain;
 	read(raw->_fields.channelsReadMediaPeriod);
 	read(raw->_fields.callReceiveTimeoutMs);
 	read(raw->_fields.callRingTimeoutMs);
@@ -252,7 +254,6 @@ void Config::apply(const MTPDconfig &data) {
 	_fields.revokePrivateTimeLimit = data.vrevoke_pm_time_limit().v;
 	_fields.revokePrivateInbox = data.is_revoke_pm_inbox();
 	_fields.stickersRecentLimit = data.vstickers_recent_limit().v;
-	_fields.internalLinksDomain = qs(data.vme_url_prefix());
 	_fields.channelsReadMediaPeriod = data.vchannels_read_media_period().v;
 	_fields.webFileDcId = data.vwebfile_dc_id().v;
 	_fields.callReceiveTimeoutMs = data.vcall_receive_timeout_ms().v;

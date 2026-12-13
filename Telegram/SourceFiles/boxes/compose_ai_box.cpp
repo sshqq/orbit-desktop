@@ -421,7 +421,6 @@ protected:
 	void paintEvent(QPaintEvent *e) override;
 
 private:
-	const not_null<ComposeAiModeButton*> _translate;
 	const not_null<ComposeAiModeButton*> _style;
 	const not_null<ComposeAiModeButton*> _fix;
 	Fn<void(ComposeAiMode)> _changed;
@@ -699,10 +698,6 @@ QImage ComposeAiModeButton::prepareRippleMask() const {
 
 ComposeAiModeTabs::ComposeAiModeTabs(QWidget *parent)
 : RpWidget(parent)
-, _translate(Ui::CreateChild<ComposeAiModeButton>(
-	this,
-	ComposeAiMode::Translate,
-	tr::lng_ai_compose_tab_translate(tr::now)))
 , _style(Ui::CreateChild<ComposeAiModeButton>(
 	this,
 	ComposeAiMode::Style,
@@ -719,7 +714,6 @@ ComposeAiModeTabs::ComposeAiModeTabs(QWidget *parent)
 			}
 		});
 	};
-	bind(_translate);
 	bind(_style);
 	bind(_fix);
 	setActive(ComposeAiMode::Style);
@@ -727,7 +721,6 @@ ComposeAiModeTabs::ComposeAiModeTabs(QWidget *parent)
 
 void ComposeAiModeTabs::setActive(ComposeAiMode mode) {
 	_active = mode;
-	_translate->setSelected(mode == ComposeAiMode::Translate);
 	_style->setSelected(mode == ComposeAiMode::Style);
 	_fix->setSelected(mode == ComposeAiMode::Fix);
 }
@@ -740,13 +733,13 @@ int ComposeAiModeTabs::resizeGetHeight(int newWidth) {
 	const auto padding = st::aiComposeTabsPadding;
 	const auto skip = st::aiComposeTabsSkip;
 	const auto innerWidth = newWidth - padding.left() - padding.right();
-	const auto buttonWidth = (innerWidth - (2 * skip)) / 3;
+	const auto buttonWidth = (innerWidth - skip) / 2;
 	const auto buttonHeight = st::aiComposeTabsHeight
 		- padding.top()
 		- padding.bottom();
 	const auto top = padding.top();
 	auto left = padding.left();
-	for (const auto &button : { _translate, _style, _fix }) {
+	for (const auto &button : { _style, _fix }) {
 		button->setGeometry(left, top, buttonWidth, buttonHeight);
 		left += buttonWidth + skip;
 	}

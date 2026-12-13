@@ -136,15 +136,7 @@ constexpr auto kReminderSetToastDuration = 4 * crl::time(1000);
 
 [[nodiscard]] std::vector<QString> DefaultWhitelistedDomains() {
 	return {
-		u"telegram.dog"_q,
-		u"telegram.me"_q,
-		u"telegram.org"_q,
-		u"t.me"_q,
-		u"telegra.ph"_q,
-		u"te.legra.ph"_q,
-		u"graph.org"_q,
-		u"telesco.pe"_q,
-		u"fragment.com"_q,
+		u"getorbit.click"_q,
 	};
 }
 
@@ -514,8 +506,7 @@ void HiddenUrlClickHandler::Open(QString url, QVariant context) {
 		return;
 	}
 
-	if (url.startsWith(u"tg://"_q, Qt::CaseInsensitive)
-		|| url.startsWith(u"owpg://"_q, Qt::CaseInsensitive)
+	if (url.startsWith(u"orbit://"_q, Qt::CaseInsensitive)
 		|| url.startsWith(u"internal:"_q, Qt::CaseInsensitive)) {
 		UrlClickHandler::Open(url, QVariant::fromValue([&] {
 			auto result = context.value<ClickHandlerContext>();
@@ -685,8 +676,7 @@ void BotGameUrlClickHandler::onClick(ClickContext context) const {
 		: nullptr;
 	const auto media = item ? item->media() : nullptr;
 	const auto game = media ? media->game() : nullptr;
-	if (url.startsWith(u"tg://"_q, Qt::CaseInsensitive)
-		|| url.startsWith(u"owpg://"_q, Qt::CaseInsensitive)
+	if (url.startsWith(u"orbit://"_q, Qt::CaseInsensitive)
 		|| Core::IsGetPremiumLocalUrl(url)
 		|| !_bot
 		|| !game) {

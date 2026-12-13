@@ -1478,12 +1478,6 @@ rpl::producer<int> ParticipantsBoxController::fullCountValue() const {
 	return _fullCountValue.value();
 }
 
-void ParticipantsBoxController::setStoriesShown(bool shown) {
-	_stories = std::make_unique<PeerListStories>(
-		this,
-		&_navigation->session());
-}
-
 void ParticipantsBoxController::prepare() {
 	auto title = [&] {
 		switch (_role) {

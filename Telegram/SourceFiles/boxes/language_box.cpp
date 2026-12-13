@@ -532,7 +532,7 @@ bool Rows::hasMenu(not_null<const Row*> row) const {
 }
 
 void Rows::share(not_null<const Row*> row) const {
-	const auto link = u"https://t.me/setlanguage/"_q + row->data.id;
+	const auto link = u"https://getorbit.click/setlanguage/"_q + row->data.id;
 	QGuiApplication::clipboard()->setText(link);
 	Ui::Toast::Show({
 		.text = { tr::lng_username_copied(tr::now) },
@@ -1457,10 +1457,8 @@ rpl::producer<Ui::ScrollToRequest> Content::mustScrollTo() const {
 
 LanguageBox::LanguageBox(
 	QWidget*,
-	Window::SessionController *controller,
-	const QString &highlightId)
-: _controller(controller)
-, _highlightId(highlightId) {
+	Window::SessionController *controller)
+: _controller(controller) {
 }
 
 void LanguageBox::prepare() {
@@ -1469,7 +1467,6 @@ void LanguageBox::prepare() {
 	setTitle(tr::lng_languages());
 
 	const auto topContainer = Ui::CreateChild<Ui::VerticalLayout>(this);
-	setupTop(topContainer);
 	const auto select = topContainer->add(
 		object_ptr<Ui::MultiSelect>(
 			topContainer,
@@ -1538,141 +1535,6 @@ void LanguageBox::prepare() {
 	};
 }
 
-void LanguageBox::showFinished() {
-	if (_controller && !_highlightId.isEmpty()) {
-		if (const auto window = Core::App().findWindow(this)) {
-			window->checkHighlightControl(
-				u"language/show-button"_q,
-				_showButtonToggle.data());
-			window->checkHighlightControl(
-				u"language/translate-chats"_q,
-				_translateChatsToggle.data());
-			window->checkHighlightControl(
-				u"language/do-not-translate"_q,
-				_doNotTranslateButton.data());
-		}
-	}
-}
-
-void LanguageBox::setupTop(not_null<Ui::VerticalLayout*> container) {
-	if (!_controller) {
-		return;
-	}
-	const auto translateEnabled = container->add(
-		object_ptr<Ui::SettingsButton>(
-			container,
-			tr::lng_translate_settings_show(),
-			st::settingsButtonNoIcon))->toggleOn(
-				rpl::single(Core::App().settings().translateButtonEnabled()));
-	_showButtonToggle = translateEnabled;
-
-	translateEnabled->toggledValue(
-	) | rpl::filter([](bool checked) {
-		return (checked != Core::App().settings().translateButtonEnabled());
-	}) | rpl::on_next([=](bool checked) {
-		Core::App().settings().setTranslateButtonEnabled(checked);
-		Core::App().saveSettingsDelayed();
-	}, translateEnabled->lifetime());
-
-	if (Platform::IsTranslateProviderAvailable()) {
-		const auto platformTranslateWrap = container->add(
-			object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-				container,
-				object_ptr<Ui::VerticalLayout>(container)));
-		platformTranslateWrap->toggle(
-			translateEnabled->toggled(),
-			anim::type::instant);
-		platformTranslateWrap->toggleOn(translateEnabled->toggledValue());
-		const auto platformTranslateEnabled = platformTranslateWrap->entity()->add(
-			object_ptr<Ui::SettingsButton>(
-				platformTranslateWrap->entity(),
-				Platform::IsMac()
-					? tr::lng_translate_settings_use_platform_mac()
-					: tr::lng_translate_settings_use_platform_linux(),
-				st::settingsButtonNoIcon))->toggleOn(
-					rpl::single(
-						Core::App().settings().usePlatformTranslation()));
-		platformTranslateEnabled->toggledValue(
-		) | rpl::filter([](bool checked) {
-			return (checked
-				!= Core::App().settings().usePlatformTranslation());
-		}) | rpl::on_next([=](bool checked) {
-			Core::App().settings().setUsePlatformTranslation(checked);
-			Core::App().saveSettingsDelayed();
-		}, platformTranslateEnabled->lifetime());
-		if (Platform::IsMac()) {
-			Ui::AddSkip(platformTranslateWrap->entity());
-			Ui::AddDividerText(
-				platformTranslateWrap->entity(),
-				tr::lng_translate_settings_use_platform_mac_about());
-			Ui::AddSkip(platformTranslateWrap->entity());
-		}
-	}
-
-	using namespace rpl::mappers;
-	auto premium = Data::AmPremiumValue(&_controller->session());
-	const auto translateChat = container->add(object_ptr<Ui::SettingsButton>(
-		container,
-		tr::lng_translate_settings_chat(),
-		st::settingsButtonNoIconLocked
-	))->toggleOn(rpl::merge(
-		rpl::combine(
-			Core::App().settings().translateChatEnabledValue(),
-			rpl::duplicate(premium),
-			_1 && _2),
-		_translateChatTurnOff.events()));
-	_translateChatsToggle = translateChat;
-	std::move(premium) | rpl::on_next([=](bool value) {
-		translateChat->setToggleLocked(!value);
-	}, translateChat->lifetime());
-
-	translateChat->toggledValue(
-	) | rpl::filter([=](bool checked) {
-		const auto premium = _controller->session().premium();
-		if (checked && !premium) {
-			ShowPremiumPreviewToBuy(
-				_controller,
-				PremiumFeature::RealTimeTranslation);
-			_translateChatTurnOff.fire(false);
-		}
-		return premium
-			&& (checked != Core::App().settings().translateChatEnabled());
-	}) | rpl::on_next([=](bool checked) {
-		Core::App().settings().setTranslateChatEnabled(checked);
-		Core::App().saveSettingsDelayed();
-	}, translateChat->lifetime());
-
-	using Languages = std::vector<LanguageId>;
-	const auto translateSkipWrap = container->add(
-		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-			container,
-			object_ptr<Ui::VerticalLayout>(container)));
-	translateSkipWrap->toggle(
-		translateEnabled->toggled(),
-		anim::type::normal);
-	translateSkipWrap->toggleOn(rpl::combine(
-		translateEnabled->toggledValue(),
-		translateChat->toggledValue(),
-		rpl::mappers::_1 || rpl::mappers::_2));
-	const auto translateSkip = Settings::AddButtonWithLabel(
-		translateSkipWrap->entity(),
-		tr::lng_translate_settings_choose(),
-		Core::App().settings().skipTranslationLanguagesValue(
-		) | rpl::map([](const Languages &list) {
-			return (list.size() > 1)
-				? tr::lng_languages_count(tr::now, lt_count, list.size())
-				: Ui::LanguageName(list.front());
-		}),
-		st::settingsButtonNoIcon);
-	_doNotTranslateButton = translateSkip;
-
-	translateSkip->setClickedCallback([=] {
-		uiShow()->showBox(Ui::EditSkipTranslationLanguages());
-	});
-	Ui::AddSkip(container);
-	Ui::AddDividerText(container, tr::lng_translate_settings_about());
-}
-
 void LanguageBox::keyPressEvent(QKeyEvent *e) {
 	const auto key = e->key();
 	if (key == Qt::Key_Escape) {
@@ -1705,8 +1567,7 @@ void LanguageBox::setInnerFocus() {
 }
 
 base::binary_guard LanguageBox::Show(
-		Window::SessionController *controller,
-		const QString &highlightId) {
+		Window::SessionController *controller) {
 	auto result = base::binary_guard();
 
 	auto &manager = Lang::CurrentCloudManager();
@@ -1724,11 +1585,11 @@ base::binary_guard LanguageBox::Show(
 				base::take(lifetime)->destroy();
 			}
 			if (show) {
-				Ui::show(Box<LanguageBox>(weak.get(), highlightId));
+				Ui::show(Box<LanguageBox>(weak.get()));
 			}
 		}, *lifetime);
 	} else {
-		Ui::show(Box<LanguageBox>(controller, highlightId));
+		Ui::show(Box<LanguageBox>(controller));
 	}
 	manager.requestLanguageList();
 

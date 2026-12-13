@@ -97,7 +97,7 @@ struct TopButtonMenuState {
 [[nodiscard]] std::vector<QString> ExtractLinkCandidates(const QString &input) {
 	auto urls = std::vector<QString>();
 	static const auto urlRegex = QRegularExpression(
-		R"((?:https?:\/\/[^\s]+|tg:\/\/[^\s]+|(?:www\.)?(?:t\.me|telegram\.me|telegram\.dog)\/[^\s]+))",
+		R"((?:https?:\/\/[^\s]+|orbit:\/\/[^\s]+|(?:www\.)?getorbit\.click\/[^\s]+))",
 		QRegularExpression::CaseInsensitiveOption);
 
 	auto it = urlRegex.globalMatch(input);
@@ -150,7 +150,7 @@ struct TopButtonMenuState {
 
 [[nodiscard]] QString ProxyDataToLocalLink(const ProxyData &proxy) {
 	const auto queryPath = ProxyDataToQueryPath(proxy);
-	return queryPath.isEmpty() ? QString() : (u"tg://"_q + queryPath);
+	return queryPath.isEmpty() ? QString() : (u"orbit://"_q + queryPath);
 }
 
 [[nodiscard]] QString ProxyDataToPublicLink(
@@ -368,7 +368,7 @@ void ShareProxy(
 };
 
 [[nodiscard]] ProxyData ProxyDataFromLocalUrl(const QString &local) {
-	const auto protocol = u"tg://"_q;
+	const auto protocol = u"orbit://"_q;
 	const auto proxyString = u"proxy"_q;
 	const auto socksString = u"socks"_q;
 	const auto webproxyString = u"webproxy"_q;
@@ -423,7 +423,7 @@ void AddProxyFromClipboard(
 	const auto proxyString = u"proxy"_q;
 	const auto socksString = u"socks"_q;
 	const auto webproxyString = u"webproxy"_q;
-	const auto protocol = u"tg://"_q;
+	const auto protocol = u"orbit://"_q;
 
 	const auto maybeUrls = ExtractLinkCandidates(
 		QGuiApplication::clipboard()->text());

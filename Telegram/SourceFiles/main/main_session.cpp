@@ -79,7 +79,7 @@ constexpr auto kTmpPasswordReserveTime = TimeId(10);
 [[nodiscard]] QString ValidatedInternalLinksDomain(
 		not_null<const Session*> session) {
 	// This domain should start with 'http[s]://' and end with '/'.
-	// Like 'https://telegram.me/' or 'https://t.me/'.
+	// Like 'https://getorbit.click/'.
 	const auto &domain = session->serverConfig().internalLinksDomain;
 	const auto prefixes = {
 		u"https://"_q,
@@ -433,7 +433,7 @@ uint64 Session::uniqueId() const {
 	// different servers. Bits 40-55 are unused by both the bare user id
 	// (Telegram ids fit well under 2^40) and the test-mode bit (56), so this
 	// can't collide with either.
-	const auto scopeKey = Owpengram::ServerScopeKeyForAccount(&account());
+	const auto scopeKey = Owpengram::ServerScopeKey();
 	if (!scopeKey.isEmpty()) {
 		const auto hash = Fnv1aHash(scopeKey.toUtf8());
 		result ^= (uint64(hash) & 0xFFFFULL) << 40;

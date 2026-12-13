@@ -1,7 +1,5 @@
 #Requires -Version 5.1
 param(
-    [string]$ServerHost,
-    [int]$ServerPort = 0,
     # Release is the default: Debug builds run 5-15x slower (no optimization,
     # MSVC debug iterators, assertions) and feel laggy when opening chats etc.
     [ValidateSet('Release', 'Debug')]
@@ -17,8 +15,6 @@ $ErrorActionPreference = 'Stop'
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $RepoRoot = (Resolve-Path (Join-Path $ScriptDir '..')).Path
 $TelegramDir = Join-Path $RepoRoot 'Telegram'
-$DcOptionsFile = Join-Path $RepoRoot 'Telegram\SourceFiles\mtproto\mtproto_dc_options.cpp'
-$OfficialServerFile = Join-Path $RepoRoot 'Telegram\SourceFiles\owpengram\owpengram_servers.cpp'
 $SolutionPath = Join-Path $RepoRoot 'out\Telegram.sln'
 $LibrariesRoot = (Resolve-Path (Join-Path $RepoRoot '..')).Path
 $LibrariesMarker = Join-Path $LibrariesRoot 'Libraries\win64\local'
@@ -101,7 +97,7 @@ function Start-BuildMonitor([string]$Subtitle) {
     $port = if ($env:OWPENGRAM_BUILD_MONITOR_PORT) { $env:OWPENGRAM_BUILD_MONITOR_PORT } else { '8090' }
     $monitorScript = Join-Path $RepoRoot 'tools\build-monitor\build_monitor.py'
     $arguments = @("`"$monitorScript`"", '--log', "`"$BuildLog`"", '--pid-file', "`"$BuildPidFile`"",
-        '--port', $port, '--title', '"OwpenGram - Windows build"', '--subtitle', "`"$Subtitle`"")
+        '--port', $port, '--title', '"Orbit - Windows build"', '--subtitle', "`"$Subtitle`"")
     # Hidden window of its own: it outlives this console, so the page keeps
     # showing the result (or the error) after the build ends.
     $monitor = Start-Process -FilePath $python.Source -ArgumentList $arguments -WindowStyle Hidden -PassThru
@@ -126,30 +122,6 @@ function Read-Line([string]$Prompt, [string]$Default) {
     $value = Read-Host "$Prompt$suffix"
     if ([string]::IsNullOrWhiteSpace($value)) { return $Default }
     return $value.Trim()
-}
-
-function Patch-Server([string]$Address, [int]$Port) {
-    # The binary is now server-agnostic: kBuiltInDcs keeps the real Telegram data
-    # centers and self-hosted servers are chosen at runtime (no rebuild needed to
-    # switch). This step only updates the default address of the built-in
-    # "owpengram" profile (kOfficialDefaultHost/Port) as a convenience.
-    $ip = $Address
-    $portNum = $Port
-
-    if (-not (Test-Path $OfficialServerFile)) {
-        throw "File not found: $OfficialServerFile"
-    }
-    $officialContent = Get-Content -Path $OfficialServerFile -Raw -Encoding UTF8
-    $hostPattern = '(const auto kOfficialDefaultHost = u")([^"]*)("_q;)'
-    $portPattern = '(constexpr auto kOfficialDefaultPort = )(\d+)(;)'
-    if (-not ([regex]::IsMatch($officialContent, $hostPattern) -and [regex]::IsMatch($officialContent, $portPattern))) {
-        throw 'kOfficialDefaultHost/kOfficialDefaultPort not found in owpengram_servers.cpp'
-    }
-    $officialContent = [regex]::Replace($officialContent, $hostPattern, { param($m) $m.Groups[1].Value + $ip + $m.Groups[3].Value })
-    $officialContent = [regex]::Replace($officialContent, $portPattern, "`${1}$portNum`${3}")
-    [System.IO.File]::WriteAllText($OfficialServerFile, $officialContent, (New-Object System.Text.UTF8Encoding $false))
-
-    Write-Ok "owpengram default profile set: ${ip}:$portNum (built-in DCs unchanged)"
 }
 
 function Find-VcVars {
@@ -242,7 +214,7 @@ function Invoke-Vs([string]$Command, [string]$WorkingDirectory, [string]$Label) 
 
 try {
     Write-Host ''
-    Write-Host 'OwpenGram Desktop build' -ForegroundColor Cyan
+    Write-Host 'Orbit Desktop build' -ForegroundColor Cyan
     Write-Host "Repo: $RepoRoot"
     Write-Host 'Tip: run build-desktop.cmd from cmd or PowerShell (not Git Bash).' -ForegroundColor DarkGray
     Write-Host ''
@@ -275,37 +247,27 @@ try {
     # `$env:OWPENGRAM_BUILD = "8"; .uild-windows.bat` still works untouched
     # for scripted use.
     if ($env:OWPENGRAM_BUILD) {
-        $OwpengramBuild = $env:OWPENGRAM_BUILD
+        $OrbitBuild = $env:OWPENGRAM_BUILD
     } else {
-        $OwpengramBuild = $null
+        $OrbitBuild = $null
         do {
             $answer = (Read-Line 'Release for this build (N or N.M as in tag ON / ON.M, e.g. 10 or 10.1; blank = local dev build, no self-update)' '0').Trim()
             if ($answer -match '^\d+(\.\d+)?$') {
-                $OwpengramBuild = $answer
+                $OrbitBuild = $answer
             } else {
                 Write-Host '  Enter N or N.M (for example 10 or 10.1), or leave blank for a local dev build.' -ForegroundColor Yellow
             }
-        } while ($null -eq $OwpengramBuild)
+        } while ($null -eq $OrbitBuild)
     }
-    if ($OwpengramBuild -eq '0') {
+    if ($OrbitBuild -eq '0') {
         Write-Ok 'Release number: 0 (local dev build -- self-update stays off)'
     } else {
-        Write-Ok "Release number: $OwpengramBuild (must match tag O$OwpengramBuild once this is published)"
+        Write-Ok "Release number: $OrbitBuild (must match tag O$OrbitBuild once this is published)"
     }
 
     Open-BuildLog
     $branch = (& git -C $RepoRoot rev-parse --abbrev-ref HEAD 2>$null)
-    Start-BuildMonitor "$env:COMPUTERNAME - branch $branch - $Configuration - release $OwpengramBuild"
-
-    # Servers are now chosen at runtime, so no address/port input is needed.
-    # Patching the owpengram default profile is optional: it only runs when both
-    # -ServerHost and -ServerPort are passed explicitly.
-    if (-not [string]::IsNullOrWhiteSpace($ServerHost) -and $ServerPort -gt 0) {
-        Write-Step "Set owpengram default profile -> ${ServerHost}:$ServerPort (optional)"
-        Patch-Server -Address $ServerHost -Port $ServerPort
-    } else {
-        Write-Ok 'Server is selected at runtime; skipping default-profile patch.'
-    }
+    Start-BuildMonitor "$env:COMPUTERNAME - branch $branch - $Configuration - release $OrbitBuild"
 
     Write-Step 'Check tools'
     foreach ($tool in @('git', 'python')) {
@@ -327,6 +289,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "git submodule failed ($LASTEXITCODE)" }
     }
     finally { Pop-Location }
+    & python (Join-Path $ScriptDir 'apply-submodule-patches.py')
+    if ($LASTEXITCODE -ne 0) { throw "submodule patches failed ($LASTEXITCODE)" }
     Write-Ok 'Submodules OK'
 
     if (-not (Test-Path $LibrariesMarker)) {
@@ -347,18 +311,18 @@ try {
     # .\ prefix so configure.bat resolves even when CWD isn't on the executable
     # search path in this invocation context.
     # DESKTOP_APP_DISABLE_AUTOUPDATE=OFF compiles the update machinery in,
-    # which OwpenGram's own GitHub updater needs: UpdaterDisabled() gates the
+    # which Orbit's own GitHub updater needs: UpdaterDisabled() gates the
     # checker, the settings section and the apply step alike. Upstream's own
     # checkers are never started -- see Updater::start() and docs/updates.md.
     # OWPENGRAM_BUILD was resolved above (env var or prompt).
-    $configure = ".\configure.bat x64 -D TDESKTOP_API_ID=$($api.Id) -D TDESKTOP_API_HASH=$($api.Hash) -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF -D OWPENGRAM_BUILD=$OwpengramBuild"
+    $configure = ".\configure.bat x64 -D TDESKTOP_API_ID=$($api.Id) -D TDESKTOP_API_HASH=$($api.Hash) -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded -D DESKTOP_APP_DISABLE_AUTOUPDATE=OFF -D OWPENGRAM_BUILD=$OrbitBuild"
     Invoke-Vs -Command $configure -WorkingDirectory $TelegramDir -Label 'configure'
 
     Write-Step "MSBuild $Configuration"
     $build = "msbuild `"$SolutionPath`" /t:Telegram /p:Configuration=$Configuration /m /nr:false /v:minimal"
     Invoke-Vs -Command $build -WorkingDirectory $RepoRoot -Label 'build'
 
-    foreach ($name in @('OwpenGram.exe', 'Telegram.exe')) {
+    foreach ($name in @('Orbit.exe')) {
         $exe = Join-Path $RepoRoot "out\$Configuration\$name"
         if (Test-Path $exe) {
             Write-Ok "EXE: $exe"

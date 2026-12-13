@@ -751,7 +751,7 @@ void SessionNavigation::showPeerByLinkResolved(
 		&& !botForumPost
 		&& (info.attachBotToggleCommand || !info.text.isEmpty());
 
-	// t.me/username/012345 - we thought it was a channel post link, but
+	// getorbit.click/username/012345 - we thought it was a channel post link, but
 	// after resolving the username we found out it is a bot.
 	const auto resolveType = (bot
 		&& !botForumPost
@@ -805,24 +805,6 @@ void SessionNavigation::showPeerByLinkResolved(
 			params);
 	} else if (resolveType == ResolveType::HashtagSearch) {
 		searchMessages(info.text, peer->owner().history(peer));
-	} else if (info.storyParam == u"live"_q) {
-		parentController()->openPeerStories(peer->id, std::nullopt, true);
-	} else if (const auto storyId = info.storyParam.toInt()) {
-		const auto id = FullStoryId{ peer->id, storyId };
-		const auto context = (info.storyAlbumId > 0)
-			? Data::StoriesContext{ Data::StoriesContextAlbum{
-				info.storyAlbumId,
-			} }
-			: Data::StoriesContext{ Data::StoriesContextSingle() };
-		peer->owner().stories().resolve(id, crl::guard(this, [=] {
-			if (peer->owner().stories().lookup(id)) {
-				parentController()->openPeerStory(peer, id.story, context);
-			} else {
-				showToast(tr::lng_stories_link_invalid(tr::now));
-			}
-		}));
-	} else if (info.storyAlbumId > 0) {
-		showSection(Info::Stories::Make(peer, info.storyAlbumId));
 	} else if (info.giftCollectionId > 0) {
 		showSection(Info::PeerGifts::Make(peer, info.giftCollectionId));
 	} else if (bot && resolveType == ResolveType::BotApp) {

@@ -38,14 +38,15 @@ public:
 	void cancelled() override;
 	void submit() override;
 
-	bool hasBack() const override {
-		return true;
-	}
+	bool hasBack() const override;
+	std::optional<int> languageLinkTop() const override;
 
 protected:
 	void resizeEvent(QResizeEvent *e) override;
 
 private:
+	void setupLogo();
+	void setupGetNumber();
 	void setupQrLogin();
 	void checkEmailSignupConfig();
 	void phoneChanged();

@@ -31,14 +31,8 @@ namespace Data {
 namespace {
 
 constexpr auto kMaxResolveTogether = 100;
-constexpr auto kIgnorePreloadAroundIfLoaded = 15;
-constexpr auto kPreloadAroundCount = 30;
 constexpr auto kMarkAsReadDelay = 3 * crl::time(1000);
 constexpr auto kIncrementViewsDelay = 5 * crl::time(1000);
-constexpr auto kArchiveFirstPerPage = 30;
-constexpr auto kArchivePerPage = 100;
-constexpr auto kSavedFirstPerPage = 30;
-constexpr auto kSavedPerPage = 100;
 constexpr auto kMaxPreloadSources = 10;
 constexpr auto kStillPreloadFromFirst = 3;
 constexpr auto kMaxSegmentsCount = 180;
@@ -238,56 +232,9 @@ Main::Session &Stories::session() const {
 }
 
 void Stories::apply(const MTPDupdateStory &data) {
-	const auto peerId = peerFromMTP(data.vpeer());
-	const auto peer = _owner->peer(peerId);
-	const auto now = base::unixtime::now();
-	const auto idDates = parseAndApply(peer, data.vstory(), now);
-	if (!idDates) {
-		return;
-	}
-	const auto expired = (idDates.expires <= now);
-	if (expired) {
-		applyExpired({ peerId, idDates.id });
-		return;
-	}
-	const auto i = _all.find(peerId);
-	if (i == end(_all)) {
-		requestPeerStories(peer);
-		return;
-	} else if (i->second.ids.contains(idDates)) {
-		return;
-	}
-	const auto wasInfo = i->second.info();
-	i->second.ids.emplace(idDates);
-	const auto nowInfo = i->second.info();
-	if (peer->isSelf() && i->second.readTill < idDates.id) {
-		_readTill[peerId] = i->second.readTill = idDates.id;
-	}
-	if (wasInfo == nowInfo) {
-		return;
-	}
-	const auto refreshInList = [&](StorySourcesList list) {
-		auto &sources = _sources[static_cast<int>(list)];
-		const auto i = ranges::find(
-			sources,
-			peerId,
-			&StoriesSourceInfo::id);
-		if (i != end(sources)) {
-			*i = nowInfo;
-			sort(list);
-		}
-	};
-	if (peer->hasStoriesHidden()) {
-		refreshInList(StorySourcesList::Hidden);
-	} else {
-		refreshInList(StorySourcesList::NotHidden);
-	}
-	_sourceChanged.fire_copy(peerId);
-	updatePeerStoriesState(peer);
 }
 
 void Stories::apply(const MTPDupdateReadStories &data) {
-	bumpReadTill(peerFromMTP(data.vpeer()), data.vmax_id().v);
 }
 
 void Stories::apply(const MTPStoriesStealthMode &stealthMode) {
@@ -299,58 +246,18 @@ void Stories::apply(const MTPStoriesStealthMode &stealthMode) {
 }
 
 void Stories::apply(not_null<PeerData*> peer, const MTPPeerStories *data) {
-	if (!data) {
-		applyDeletedFromSources(peer->id, StorySourcesList::NotHidden);
-		applyDeletedFromSources(peer->id, StorySourcesList::Hidden);
-		_all.erase(peer->id);
-		_sourceChanged.fire_copy(peer->id);
-		updatePeerStoriesState(peer);
-	} else {
-		parseAndApply(*data, ParseSource::DirectRequest);
-	}
 }
 
 Story *Stories::applySingle(PeerId peerId, const MTPstoryItem &story) {
-	const auto idDates = parseAndApply(
-		_owner->peer(peerId),
-		story,
-		base::unixtime::now());
-	const auto value = idDates
-		? lookup({ peerId, idDates.id })
-		: base::make_unexpected(NoStory::Deleted);
-	return value ? value->get() : nullptr;
+	return nullptr;
 }
 
 void Stories::requestPeerStories(
 		not_null<PeerData*> peer,
 		Fn<void()> done) {
-	const auto &[i, ok] = _requestingPeerStories.emplace(peer);
 	if (done) {
-		i->second.push_back(std::move(done));
+		crl::on_main(&session(), std::move(done));
 	}
-	if (!ok) {
-		return;
-	}
-	const auto finish = [=] {
-		if (const auto callbacks = _requestingPeerStories.take(peer)) {
-			for (const auto &callback : *callbacks) {
-				callback();
-			}
-		}
-	};
-	_owner->session().api().request(MTPstories_GetPeerStories(
-		peer->input()
-	)).done([=](const MTPstories_PeerStories &result) {
-		const auto &data = result.data();
-		_owner->processUsers(data.vusers());
-		_owner->processChats(data.vchats());
-		parseAndApply(data.vstories(), ParseSource::DirectRequest);
-		finish();
-	}).fail([=] {
-		applyDeletedFromSources(peer->id, StorySourcesList::NotHidden);
-		applyDeletedFromSources(peer->id, StorySourcesList::Hidden);
-		finish();
-	}).send();
 }
 
 void Stories::registerExpiring(TimeId expires, FullStoryId id) {
@@ -718,67 +625,9 @@ void Stories::savedStateChanged(not_null<Story*> story) {
 }
 
 void Stories::loadMore(StorySourcesList list) {
-	const auto index = static_cast<int>(list);
-	if (_loadMoreRequestId[index] || _sourcesLoaded[index]) {
-		return;
-	}
-	const auto hidden = (list == StorySourcesList::Hidden);
-	const auto api = &_owner->session().api();
-	using Flag = MTPstories_GetAllStories::Flag;
-	_loadMoreRequestId[index] = api->request(MTPstories_GetAllStories(
-		MTP_flags((hidden ? Flag::f_hidden : Flag())
-			| (_sourcesStates[index].isEmpty()
-				? Flag(0)
-				: (Flag::f_next | Flag::f_state))),
-		MTP_string(_sourcesStates[index])
-	)).done([=](const MTPstories_AllStories &result) {
-		_loadMoreRequestId[index] = 0;
-
-		result.match([&](const MTPDstories_allStories &data) {
-			_owner->processUsers(data.vusers());
-			_owner->processChats(data.vchats());
-			_sourcesStates[index] = qs(data.vstate());
-			_sourcesLoaded[index] = !data.is_has_more();
-			for (const auto &single : data.vpeer_stories().v) {
-				parseAndApply(single, ParseSource::MyStrip);
-			}
-		}, [](const MTPDstories_allStoriesNotModified &) {
-		});
-
-		result.match([&](const auto &data) {
-			apply(data.vstealth_mode());
-		});
-
-		preloadListsMore();
-	}).fail([=] {
-		_loadMoreRequestId[index] = 0;
-	}).send();
 }
 
 void Stories::preloadListsMore() {
-	if (_loadMoreRequestId[static_cast<int>(StorySourcesList::NotHidden)]
-		|| _loadMoreRequestId[static_cast<int>(StorySourcesList::Hidden)]) {
-		return;
-	}
-	const auto loading = [&](StorySourcesList list) {
-		return _loadMoreRequestId[static_cast<int>(list)] != 0;
-	};
-	const auto countLoaded = [&](StorySourcesList list) {
-		const auto index = static_cast<int>(list);
-		return _sourcesLoaded[index] || !_sourcesStates[index].isEmpty();
-	};
-	const auto selfId = _owner->session().userPeerId();
-	constexpr auto archive = kStoriesAlbumIdArchive;
-	if (loading(StorySourcesList::NotHidden)
-		|| loading(StorySourcesList::Hidden)) {
-		return;
-	} else if (!countLoaded(StorySourcesList::NotHidden)) {
-		loadMore(StorySourcesList::NotHidden);
-	} else if (!countLoaded(StorySourcesList::Hidden)) {
-		loadMore(StorySourcesList::Hidden);
-	} else if (!albumIdsCountKnown(selfId, archive)) {
-		albumIdsLoadMore(selfId, archive);
-	}
 }
 
 void Stories::notifySourcesChanged(StorySourcesList list) {
@@ -1161,71 +1010,13 @@ base::expected<not_null<Story*>, NoStory> Stories::lookup(
 }
 
 void Stories::resolve(FullStoryId id, Fn<void()> done, bool force) {
-	if (!force) {
-		const auto already = lookup(id);
-		if (already.has_value() || already.error() != NoStory::Unknown) {
-			if (done) {
-				done();
-			}
-			return;
-		}
-	}
-	if (const auto i = _resolveSent.find(id.peer); i != end(_resolveSent)) {
-		if (const auto j = i->second.find(id.story); j != end(i->second)) {
-			if (done) {
-				j->second.push_back(std::move(done));
-			}
-			return;
-		}
-	}
-	auto &ids = _resolvePending[id.peer];
-	if (ids.empty()) {
-		crl::on_main(&session(), [=] {
-			sendResolveRequests();
-		});
-	}
-	auto &callbacks = ids[id.story];
+	_deleted.emplace(id);
 	if (done) {
-		callbacks.push_back(std::move(done));
+		done();
 	}
 }
 
 void Stories::loadAround(FullStoryId id, StoriesContext context) {
-	if (v::is<StoriesContextSingle>(context.data)
-		|| v::is<StoriesContextAlbum>(context.data)) {
-		return;
-	}
-	const auto i = _all.find(id.peer);
-	if (i == end(_all)) {
-		return;
-	}
-	const auto j = i->second.ids.lower_bound(StoryIdDates{ id.story });
-	if (j == end(i->second.ids) || j->id != id.story) {
-		return;
-	}
-	const auto ignore = [&] {
-		const auto side = kIgnorePreloadAroundIfLoaded;
-		const auto left = ranges::min(int(j - begin(i->second.ids)), side);
-		const auto right = ranges::min(int(end(i->second.ids) - j), side);
-		for (auto k = j - left; k != j + right; ++k) {
-			const auto maybeStory = lookup({ id.peer, k->id });
-			if (!maybeStory && maybeStory.error() == NoStory::Unknown) {
-				return false;
-			}
-		}
-		return true;
-	}();
-	if (ignore) {
-		return;
-	}
-	const auto side = kPreloadAroundCount;
-	const auto left = ranges::min(int(j - begin(i->second.ids)), side);
-	const auto right = ranges::min(int(end(i->second.ids) - j), side);
-	const auto from = j - left;
-	const auto till = j + right;
-	for (auto k = from; k != till; ++k) {
-		resolve({ id.peer, k->id }, nullptr);
-	}
 }
 
 void Stories::markAsRead(FullStoryId id, bool viewed) {
@@ -1696,11 +1487,6 @@ void Stories::sendViewsCountsRequest() {
 }
 
 bool Stories::hasArchive(not_null<PeerData*> peer) const {
-	if (peer->isSelf()) {
-		return true;
-	} else if (const auto channel = peer->asChannel()) {
-		return channel->canEditStories();
-	}
 	return false;
 }
 
@@ -1769,96 +1555,6 @@ void Stories::albumIdsLoadMore(PeerId peerId, int albumId) {
 }
 
 void Stories::albumIdsLoadMore(PeerId peerId, int albumId, bool reload) {
-	Expects(!reload || albumId > 0);
-
-	const auto peer = _owner->peer(peerId);
-	const auto set = albumIdsSet(peerId, albumId);
-	if (set && reload) {
-		_owner->session().api().request(base::take(set->requestId)).cancel();
-	}
-	if (!set || set->requestId || (!reload && set->loaded)) {
-		return;
-	}
-	const auto api = &_owner->session().api();
-	const auto done = [=](const MTPstories_Stories &result) {
-		const auto set = albumIdsSet(peerId, albumId);
-		if (!set) {
-			return;
-		}
-		set->requestId = 0;
-		if (reload) {
-			set->ids.list.clear();
-			set->ids.pinnedToTop.clear();
-			set->lastId = StoryId();
-		}
-		const auto &data = result.data();
-		const auto now = base::unixtime::now();
-		auto pinnedToTopIds = data.vpinned_to_top().value_or_empty();
-		auto pinnedToTop = pinnedToTopIds
-			| ranges::views::transform(&MTPint::v)
-			| ranges::to_vector;
-		const auto ordered = (albumId == kStoriesAlbumIdSaved)
-			|| (albumId == kStoriesAlbumIdArchive);
-		set->total = data.vcount().v;
-		for (const auto &story : data.vstories().v) {
-			const auto id = story.match([&](const auto &id) {
-				return id.vid().v;
-			});
-			if (ordered) {
-				InsertSorted(set->ids.list, id);
-			} else {
-				set->ids.list.push_back(id);
-			}
-			set->lastId = id;
-			if (!parseAndApply(peer, story, now)) {
-				if (ordered) {
-					RemoveSorted(set->ids.list, id);
-				} else {
-					set->ids.list.pop_back();
-				}
-				if (set->total > 0) {
-					--set->total;
-				}
-			}
-		}
-		const auto count = int(set->ids.list.size());
-		set->loaded = data.vstories().v.empty();
-		set->total = set->loaded ? count : std::max(set->total, count);
-		if (albumId == kStoriesAlbumIdSaved) {
-			setPinnedToTop(peerId, std::move(pinnedToTop));
-		}
-		_albumIdsChanged.fire({ peerId, albumId });
-	};
-	const auto fail = [=] {
-		const auto set = albumIdsSet(peerId, albumId);
-		if (!set) {
-			return;
-		}
-		set->requestId = 0;
-		set->loaded = true;
-		set->total = int(set->ids.list.size());
-		_albumIdsChanged.fire({ peerId, albumId });
-	};
-	set->requestId = (albumId == kStoriesAlbumIdArchive)
-		? api->request(MTPstories_GetStoriesArchive(
-			peer->input(),
-			MTP_int(set->lastId),
-			MTP_int(set->lastId ? kArchivePerPage : kArchiveFirstPerPage)
-		)).done(done).fail(fail).send()
-		: (albumId == kStoriesAlbumIdSaved)
-		? api->request(MTPstories_GetPinnedStories(
-			peer->input(),
-			MTP_int(set->lastId),
-			MTP_int(set->lastId ? kSavedPerPage : kSavedFirstPerPage)
-		)).done(done).fail(fail).send()
-		: api->request(MTPstories_GetAlbumStories(
-			peer->input(),
-			MTP_int(albumId),
-			MTP_int(reload ? 0 : set->ids.list.size()),
-			MTP_int((reload || set->ids.list.empty())
-				? kSavedFirstPerPage
-				: kSavedPerPage)
-		)).done(done).fail(fail).send();
 }
 
 const base::flat_set<StoryId> &Stories::albumKnownInArchive(
@@ -1886,30 +1582,6 @@ auto Stories::albumsListValue(PeerId peerId)
 }
 
 void Stories::loadAlbums(not_null<PeerData*> peer, Albums &albums) {
-	const auto api = &_owner->session().api();
-	api->request(base::take(albums.requestId)).cancel();
-	albums.requestId = api->request(MTPstories_GetAlbums(
-		peer->input(),
-		MTP_long(albums.hash)
-	)).done([=](const MTPstories_Albums &result) {
-		auto &albums = _albums[peer->id];
-		albums.requestId = 0;
-		result.match([&](const MTPDstories_albums &data) {
-			albums.hash = data.vhash().v;
-			auto parsed = std::vector<Data::StoryAlbum>();
-			const auto &list = data.valbums().v;
-			parsed.reserve(list.size());
-			for (const auto &album : list) {
-				parsed.push_back(FromTL(_owner, album));
-			}
-			albums.list = std::move(parsed);
-		}, [](const MTPDstories_albumsNotModified &) {
-		});
-	}).fail([=] {
-		auto &albums = _albums[peer->id];
-		albums.requestId = 0;
-		albums.hash = 0;
-	}).send();
 }
 
 void Stories::albumCreate(
@@ -2314,43 +1986,10 @@ void Stories::setPreloadingInViewer(std::vector<FullStoryId> ids) {
 std::optional<Stories::PeerSourceState> Stories::peerSourceState(
 		not_null<PeerData*> peer,
 		const MTPRecentStory &recent) {
-	const auto &data = recent.data();
-	const auto maxId = data.vmax_id().value_or_empty();
-	const auto live = data.is_live();
-	const auto i = _readTill.find(peer->id);
-	if (_readTillReceived || (i != end(_readTill))) {
-		return PeerSourceState{
-			.maxId = maxId,
-			.readTill = std::min(
-				maxId,
-				(i != end(_readTill)) ? i->second : 0),
-			.hasVideoStream = live,
-		};
-	}
-	requestReadTills();
-	_pendingPeerRecentState[peer] = RecentState{
-		.maxId = maxId,
-		.hasVideoStream = live,
-	};
 	return std::nullopt;
 }
 
 void Stories::requestReadTills() {
-	if (_readTillReceived || _readTillsRequestId) {
-		return;
-	}
-	const auto api = &_owner->session().api();
-	_readTillsRequestId = api->request(MTPstories_GetAllReadPeerStories(
-	)).done([=](const MTPUpdates &result) {
-		_readTillReceived = true;
-		api->applyUpdates(result);
-		for (auto &[peer, recent] : base::take(_pendingPeerRecentState)) {
-			updatePeerStoriesState(peer, recent);
-		}
-		for (const auto &storyId : base::take(_pendingReadTillItems)) {
-			_owner->refreshStoryItemViews(storyId);
-		}
-	}).send();
 }
 
 bool Stories::isUnread(not_null<Story*> story) {

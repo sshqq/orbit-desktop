@@ -46,8 +46,6 @@ struct PeerByLinkInfo {
 	QString contactToken;
 	MsgId messageId = ShowAtUnreadMsgId;
 	QByteArray pollOption;
-	QString storyParam;
-	int storyAlbumId = 0;
 	int giftCollectionId = 0;
 	std::optional<Storage::SharedMediaType> sharedMediaTab;
 	bool sidebar = false;

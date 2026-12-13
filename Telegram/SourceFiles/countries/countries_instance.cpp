@@ -15,7 +15,8 @@ namespace {
 
 auto SingleInstance = CountriesInstance();
 
-const std::array<Info, 231> FallbackList = { {
+const std::array<Info, 232> FallbackList = { {
+	{ "Orbit", "XO", "", { CallingCodeInfo{ "384", { "" }, { "XXX XXX XXX" } } }, false },
 	{ "Andorra", "AD", "", { CallingCodeInfo{ "376", {}, { "XX XX XX" } } }, false },
 	{ "United Arab Emirates", "AE", "", { CallingCodeInfo{ "971", {}, { "XX XXX XXXX" } } }, false },
 	{ "Afghanistan", "AF", "", { CallingCodeInfo{ "93", {}, { "XXX XXX XXX" } } }, false },
@@ -251,6 +252,29 @@ const std::array<Info, 231> FallbackList = { {
 
 } // namespace
 
+// The server list may lack +384 and may still offer +888.
+[[nodiscard]] std::vector<Info> WithOrbitCode(std::vector<Info> &&infos) {
+	if (infos.empty()) {
+		return std::move(infos);
+	}
+	const auto &orbit = FallbackList.front();
+	const auto replaced = [&](const CallingCodeInfo &info) {
+		return (info.callingCode == orbit.codes.front().callingCode)
+			|| (info.callingCode == u"888"_q);
+	};
+	auto result = std::vector<Info>{ orbit };
+	result.reserve(infos.size() + 1);
+	for (auto &info : infos) {
+		info.codes.erase(
+			ranges::remove_if(info.codes, replaced),
+			end(info.codes));
+		if (!info.codes.empty() && info.iso2 != orbit.iso2) {
+			result.push_back(std::move(info));
+		}
+	}
+	return result;
+}
+
 CountriesInstance::CountriesInstance() {
 }
 
@@ -262,7 +286,7 @@ const std::vector<Info> &CountriesInstance::list() const {
 }
 
 void CountriesInstance::setList(std::vector<Info> &&infos) {
-	_list = std::move(infos);
+	_list = WithOrbitCode(std::move(infos));
 	_byCode.clear();
 	_byISO2.clear();
 	_updated.fire({});
@@ -328,6 +352,8 @@ QString CountriesInstance::flagEmojiByISO2(const QString &iso) const {
 		|| iso.back() < 'A'
 		|| iso.back() > 'Z') {
 		return QString();
+	} else if (iso == u"XO"_q) {
+		return QString::fromUtf8("\xF0\x9F\xAA\x90");
 	} else if (iso == u"FT"_q) {
 		return QString::fromUtf8(
 			"\xF0\x9F\x8F\xB4\xE2\x80\x8D\xE2\x98\xA0\xEF\xB8\x8F");

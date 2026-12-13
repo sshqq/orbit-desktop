@@ -118,47 +118,6 @@ auto GenerateCodes() {
 			}
 		});
 	});
-	codes.emplace(u"endpoints"_q, [](SessionController *window) {
-		if (!Core::App().domain().started()) {
-			return;
-		}
-		const auto weak = window
-			? base::make_weak(&window->session().account())
-			: nullptr;
-		FileDialog::GetOpenPath(Core::App().getFileDialogParent(), "Open DC endpoints", "DC Endpoints (*.tdesktop-endpoints)", [weak](const FileDialog::OpenResult &result) {
-			if (!result.paths.isEmpty()) {
-				const auto loadFor = [&](not_null<Main::Account*> account) {
-					if (!account->mtp().dcOptions().loadFromFile(result.paths.front())) {
-						Ui::show(Ui::MakeInformBox("Could not load endpoints"
-							" :( Errors in 'log.txt'."));
-					}
-				};
-				if (const auto strong = weak.get()) {
-					loadFor(strong);
-				} else {
-					for (const auto &pair : Core::App().domain().accounts()) {
-						loadFor(pair.account.get());
-					}
-				}
-			}
-		});
-	});
-	codes.emplace(u"testmode"_q, [](SessionController *window) {
-		auto &domain = Core::App().domain();
-		if (domain.started()
-			&& (domain.accounts().size() == 1)
-			&& !domain.active().sessionExists()) {
-			const auto environment = domain.active().mtp().environment();
-			domain.addActivated([&] {
-				return (environment == MTP::Environment::Production)
-					? MTP::Environment::Test
-					: MTP::Environment::Production;
-			}());
-			Ui::Toast::Show((environment == MTP::Environment::Production)
-				? "Switched to the test environment."
-				: "Switched to the production environment.");
-		}
-	});
 	codes.emplace(u"folders"_q, [](SessionController *window) {
 		if (window) {
 			window->showSettings(Settings::FoldersId());

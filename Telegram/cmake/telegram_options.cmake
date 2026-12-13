@@ -68,14 +68,14 @@ if (DESKTOP_APP_DISABLE_SWIFT6)
     target_compile_definitions(Telegram PRIVATE TDESKTOP_DISABLE_SWIFT6)
 endif()
 
-# The N in the OwpenGram release tag "ON". The GitHub updater compares it
+# The N in the Orbit release tag "ON". The GitHub updater compares it
 # against the newest published tag, so every build that is meant to be
 # updatable must carry the number it ships under. Zero keeps the updater off,
 # which is what a local developer build wants.
 #
 # A release can also be a minor one, "N.M" for tag "ON.M" (10.1 -> O10.1). The
 # code compares one number, N * 1000 + M, so O10 < O10.1 < O10.2 < O11.
-set(OWPENGRAM_BUILD "0" CACHE STRING "OwpenGram release, N or N.M as in tag ON / ON.M. 0 disables self-update.")
+set(OWPENGRAM_BUILD "0" CACHE STRING "Orbit release, N or N.M as in tag ON / ON.M. 0 disables self-update.")
 # Two separate matches instead of one with an optional "(.M)" group: when an
 # optional group takes no part in the match, CMake leaves its CMAKE_MATCH_<n>
 # unset, and reading it then breaks the configure ("10 * 1000 + ").

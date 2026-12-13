@@ -30,7 +30,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/vertical_list.h"
 #include "ui/unread_badge_paint.h"
 #include "ui/ui_utility.h"
-#include "owpengram/owpengram_servers.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
 #include "core/core_settings.h"
@@ -234,7 +233,6 @@ private:
 	// owned by the inner layout and recreated on every rebuild().
 	base::flat_set<not_null<::Main::Account*>> _watched;
 
-	base::unique_qptr<Ui::PopupMenu> _contextMenu;
 
 	rpl::event_stream<> _closeRequests;
 
@@ -620,7 +618,7 @@ void SetupRows(
 	) | rpl::map([
 		placeholder = session->createInternalLink(u"username"_q)
 	](const QString &label, bool empty) {
-		// Use the server's link prefix (me_url_prefix), not a hardcoded t.me.
+		// Use the server's link prefix (me_url_prefix), not a hardcoded one.
 		return empty ? placeholder : label;
 	});
 	auto usernameValue = rpl::combine(
@@ -797,10 +795,6 @@ void SetupAccountsWrap(
 	if (targets) {
 		targets->addAccount = events.addAccountButton;
 	}
-}
-
-[[nodiscard]] bool IsAltShift(Qt::KeyboardModifiers modifiers) {
-	return (modifiers & Qt::ShiftModifier) && (modifiers & Qt::AltModifier);
 }
 
 [[nodiscard]] object_ptr<Ui::SettingsButton> MakeAccountButton(
@@ -1023,8 +1017,8 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 				})))->setDuration(0);
 	const auto button = result->entity();
 
-	using Environment = MTP::Environment;
-	const auto add = [=](Environment environment, bool newWindow = false) {
+	const auto environment = MTP::Environment::Production;
+	const auto add = [=](bool newWindow) {
 		auto &domain = _controller->session().domain();
 		domain.removeRedundantAccounts();
 
@@ -1036,9 +1030,6 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 				found = true;
 			}
 		}
-		// The new account's server isn't known until it's picked in the intro,
-		// so only the hard total cap blocks adding here. The Telegram free/premium
-		// limit is enforced once the user actually selects the Telegram server.
 		if (!found
 			&& domain.accounts().size() >= ::Main::Domain::kMaxTotalAccounts) {
 			_controller->show(
@@ -1053,42 +1044,14 @@ not_null<Ui::SlideWrap<Ui::SettingsButton>*> AccountsList::setupAdd() {
 		}
 	};
 
-	button->setAcceptBoth(true);
-	button->clicks(
-	) | rpl::on_next([=](Qt::MouseButton which) {
-		if (which == Qt::LeftButton) {
-			const auto modifiers = button->clickModifiers();
-			const auto newWindow = (modifiers & Qt::ControlModifier);
-			add(Environment::Production, newWindow);
-			return;
-		} else if (which != Qt::RightButton
-			|| !IsAltShift(button->clickModifiers())) {
-#ifdef _DEBUG
-			if (which != Qt::RightButton) {
-				return;
-			}
-#else // _DEBUG
-			return;
-#endif // !_DEBUG
-		}
-		_contextMenu = base::make_unique_q<Ui::PopupMenu>(_outer);
-		_contextMenu->addAction("Production Server", [=] {
-			add(Environment::Production);
-		});
-		_contextMenu->addAction("Test Server", [=] {
-			add(Environment::Test);
-		});
-		_contextMenu->popup(QCursor::pos());
-	}, button->lifetime());
+	button->setClickedCallback([=] {
+		add(button->clickModifiers() & Qt::ControlModifier);
+	});
 
 	return result;
 }
 
 void AccountsList::rebuild() {
-	// Reuse a single inner layout and clear its contents each rebuild. Buttons are
-	// owned solely by the inner now (not by _watched), so clear() is safe. Accounts
-	// are grouped under a per-server header; reordering is disabled because manual
-	// order would conflict with server grouping.
 	if (!_inner) {
 		_inner = _outer->insert(
 			_outerIndex,
@@ -1100,36 +1063,14 @@ void AccountsList::rebuild() {
 
 	const auto list = _controller->session().domain().orderedAccounts();
 
-	// Pair each authorized account with its server, then group by server.
-	auto withServers = std::vector<
-		std::pair<not_null<::Main::Account*>, Owpengram::Server>>();
-	withServers.reserve(list.size());
+	auto authed = std::vector<not_null<::Main::Account*>>();
 	for (const auto &account : list) {
 		if (account->sessionExists()) {
-			withServers.emplace_back(
-				account,
-				Owpengram::CurrentServerForAccount(account));
+			authed.push_back(account);
 		}
 	}
-	// Show the grouped list only when there's more than one account.
-	if (withServers.size() > 1) {
-		std::stable_sort(
-			withServers.begin(),
-			withServers.end(),
-			[](const auto &a, const auto &b) {
-				if (a.second.isTelegram != b.second.isTelegram) {
-					return a.second.isTelegram; // Telegram group first.
-				}
-				return a.second.name < b.second.name;
-			});
-		auto lastServerId = QString();
-		for (const auto &pair : withServers) {
-			const auto account = pair.first;
-			const auto &server = pair.second;
-			if (server.id != lastServerId) {
-				lastServerId = server.id;
-				Ui::AddSubsectionTitle(inner, rpl::single(server.name));
-			}
+	if (authed.size() > 1) {
+		for (const auto &account : authed) {
 			auto callback = [=](Qt::KeyboardModifiers modifiers) {
 				if (account == &_controller->session().account()) {
 					_closeRequests.fire({});
@@ -1197,7 +1138,7 @@ void BuildInformationSection(SectionBuilder &builder) {
 		return SearchEntry{
 			.id = u"edit/username"_q,
 			.title = tr::lng_settings_username_label(tr::now),
-			.keywords = { u"username"_q, u"link"_q, u"t.me"_q },
+			.keywords = { u"username"_q, u"link"_q, u"getorbit.click"_q },
 		};
 	});
 	builder.add(nullptr, [] {

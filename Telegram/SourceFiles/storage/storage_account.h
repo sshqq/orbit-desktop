@@ -47,12 +47,6 @@ struct ReadSettingsContext;
 struct FileReadDescriptor;
 } // namespace details
 
-struct OwpengramServerSelection {
-	QString id;
-	QString host;
-	int port = 0;
-};
-
 class EncryptionKey;
 
 using FileKey = quint64;
@@ -108,18 +102,6 @@ public:
 	void writeSessionSettings();
 	void writeMtpData();
 	void writeMtpConfig();
-	void writeOwpengramServer(
-		const QString &id,
-		const QString &host,
-		int port);
-	[[nodiscard]] std::optional<OwpengramServerSelection> readOwpengramServer() const;
-	[[nodiscard]] QString owpengramServerFallbackPath() const;
-	void writeOwpengramServerFallback(
-		const QString &id,
-		const QString &host,
-		int port);
-	[[nodiscard]] auto readOwpengramServerFallback() const
-		-> std::optional<OwpengramServerSelection>;
 
 	void registerDraftSource(
 		not_null<History*> history,

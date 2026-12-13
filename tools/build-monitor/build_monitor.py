@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LAN page that streams an OwpenGram Desktop build live over a WebSocket.
+"""LAN page that streams an Orbit Desktop build live over a WebSocket.
 
 Started automatically by build-linux.sh, build-mac.sh and build-windows.bat (pass --no-monitor / -NoMonitor to
 skip it). It only READS the build log and system stats; it never touches the
@@ -138,7 +138,7 @@ class LogState:
         if self.app or self.app_compiled:
             return True
         last = (self.steps[-1] if self.steps else "").lower()
-        return any(k in last for k in ("configuring owpengram", "compiling owpengram", "packaging",
+        return any(k in last for k in ("configuring orbit", "compiling orbit", "packaging",
                                        "cmake configure", "msbuild"))
 
     def read_new(self):
@@ -332,7 +332,7 @@ def ws_frame(payload: bytes, opcode=0x1) -> bytes:
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OwpenGram build</title>
+<title>Orbit build</title>
 <style>
 :root{--bg:#070c17;--panel:#0f1729;--panel2:#141e33;--line:#1f2a44;--ink:#e8eef9;--muted:#8695b0;--accent:#38bdf8;--accent2:#818cf8;--ok:#34d399;--warn:#fbbf24;--bad:#f87171}
 *{box-sizing:border-box}
@@ -381,7 +381,7 @@ h1{font-size:20px;margin:0;letter-spacing:-.01em}
 </style></head><body><main>
 <header>
  <div class="logo">›</div>
- <div><h1 id="title">OwpenGram build</h1><div class="sub" id="subtitle"></div></div>
+ <div><h1 id="title">Orbit build</h1><div class="sub" id="subtitle"></div></div>
  <div class="live"><span class="dot" id="dot"></span><span id="live">connecting…</span></div>
 </header>
 <div class="top">
@@ -431,7 +431,7 @@ function status(s){last=s;skew=Date.now()/1000-s.server_time;
   if(s.app){const p=s.app[0]/s.app[1];$('pct').textContent=Math.floor(p*100)+'%';$('pctsub').textContent=s.app[0]+' / '+s.app[1]+' files';arc.style.strokeDashoffset=414.7*(1-p)}
   else if(s.app_compiled){$('pct').textContent=s.app_compiled;$('pctsub').textContent='files compiled';arc.style.strokeDashoffset=414.7*.5}
   else{$('pct').textContent=s.done?'✓':'…';$('pctsub').textContent='';arc.style.strokeDashoffset=s.done?0:414.7}
-  $('phase').innerHTML='<b>OwpenGram app</b>';$('libbarw').style.display='none'}
+  $('phase').innerHTML='<b>Orbit app</b>';$('libbarw').style.display='none'}
  else{const lib=s.lib;
   const p=lib&&lib[1]?(lib[0]-1+(s.lib_sub?s.lib_sub[0]/s.lib_sub[1]:0))/lib[1]:0;
   $('pct').textContent=lib&&lib[1]?lib[0]+'/'+lib[1]:(s.done?'✓':'…');
@@ -529,7 +529,7 @@ def main():
     p.add_argument("--pid-file", required=True, help="file holding the build's pid")
     p.add_argument("--port", type=int, default=8090)
     p.add_argument("--bind", default="0.0.0.0")
-    p.add_argument("--title", default="OwpenGram build")
+    p.add_argument("--title", default="Orbit build")
     p.add_argument("--subtitle", default="")
     ARGS = p.parse_args()
     ThreadingHTTPServer.daemon_threads = True

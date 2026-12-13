@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# macOS build for OwpenGram Desktop: one universal app (Apple Silicon + Intel).
+# macOS build for Orbit Desktop: one universal app (Apple Silicon + Intel).
 #
 #   1. Libraries   Telegram/build/prepare/mac.sh (Qt, WebRTC, ffmpeg, ...) into
 #                  ../Libraries next to this checkout. ~30-60 min the first
@@ -8,7 +8,7 @@
 #   2. Configure   Telegram/configure.sh -> out/Telegram.xcodeproj, with the
 #                  API credentials from api_credentials.local.sh.
 #   3. Compile     xcodebuild, universal (arm64 + x86_64), ad-hoc signed.
-#   4. Package     (Release only) out/package/OwpenGram-macos.dmg + .zip +
+#   4. Package     (Release only) out/package/Orbit-macos.dmg + .zip +
 #                  SHA256SUMS.txt: stripped binary, ad-hoc signature.
 #
 # Needs: Xcode (+ command line tools), Homebrew with
@@ -72,7 +72,7 @@ if ! [[ "$OWPENGRAM_BUILD" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
     fail "OWPENGRAM_BUILD must be N or N.M (for example 10 or 10.1), got '$OWPENGRAM_BUILD'."
 fi
 
-owpg_build_log_start mac "OwpenGram · macOS build" \
+owpg_build_log_start mac "Orbit · macOS build" \
     "$(scutil --get ComputerName 2>/dev/null || hostname) · branch $(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo '?') · $CONFIGURATION · universal (arm64 + x86_64) · release $OWPENGRAM_BUILD"
 
 # --- Environment -----------------------------------------------------------
@@ -100,7 +100,7 @@ if [ -f "$CREDS" ]; then
 fi
 if [ -z "${TDESKTOP_API_ID:-}" ] || [ -z "${TDESKTOP_API_HASH:-}" ]; then
     if [ "$OWPENGRAM_BUILD" != "0" ]; then
-        fail "api_credentials.local.sh is missing or incomplete. A release build needs OwpenGram's own API id/hash (copy api_credentials.local.sh.example and fill it in)."
+        fail "api_credentials.local.sh is missing or incomplete. A release build needs Orbit's own API id/hash (copy api_credentials.local.sh.example and fill it in)."
     fi
     warn "api_credentials.local.sh missing - dev build with Telegram's public TEST credentials (17349). Never ship this."
     TDESKTOP_API_ID=17349
@@ -116,6 +116,7 @@ caffeinate -dimsu -w $$ &
 if [ "$RUN_PREPARE" -eq 1 ]; then
     step "Building libraries (Telegram/build/prepare) into $PARENT_DIR/Libraries"
     git submodule update --init --recursive
+    python3 scripts/apply-submodule-patches.py
     "$REPO_ROOT/Telegram/build/prepare/mac.sh" silent
     ok "Libraries ready"
 else
@@ -125,7 +126,7 @@ fi
 
 # --- 2. Configure ----------------------------------------------------------
 
-step "Configuring OwpenGram (Xcode project)"
+step "Configuring Orbit (Xcode project)"
 CMAKE_MAJOR="$(cmake --version | head -1 | sed -E 's/[^0-9]*([0-9]+).*/\1/')"
 if [ "$CMAKE_MAJOR" -ge 4 ]; then
     CMAKE3_DIR="$PARENT_DIR/cmake3"
@@ -147,7 +148,7 @@ ok "$(cmake --version | head -1)"
 
 # --- 3. Compile ------------------------------------------------------------
 
-step "Compiling OwpenGram ($CONFIGURATION, universal)"
+step "Compiling Orbit ($CONFIGURATION, universal)"
 # The explicit generic destination + ARCHS matter: with only -scheme, Xcode
 # picks "My Mac" and silently builds arm64 alone.
 (
@@ -159,7 +160,7 @@ step "Compiling OwpenGram ($CONFIGURATION, universal)"
         CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
         build
 )
-APP="$REPO_ROOT/out/$CONFIGURATION/OwpenGram.app"
+APP="$REPO_ROOT/out/$CONFIGURATION/Orbit.app"
 [ -d "$APP" ] || fail "Build finished but $APP is missing."
 BIN="$APP/Contents/MacOS/$(defaults read "$APP/Contents/Info" CFBundleExecutable)"
 ARCHS="$(lipo -archs "$BIN")"
@@ -184,27 +185,27 @@ PKG_DIR="$REPO_ROOT/out/package"
 STAGE="$PKG_DIR/stage"
 rm -rf "$PKG_DIR"
 mkdir -p "$STAGE"
-ditto "$APP" "$STAGE/OwpenGram.app"
-STAGED_BIN="$STAGE/OwpenGram.app/Contents/MacOS/$(basename "$BIN")"
+ditto "$APP" "$STAGE/Orbit.app"
+STAGED_BIN="$STAGE/Orbit.app/Contents/MacOS/$(basename "$BIN")"
 # Xcode's Release binary keeps its symbols (~1.9 GB universal); upstream's
 # build.sh strips it the same way before shipping (~0.6 GB).
 strip "$STAGED_BIN"
-codesign --force --deep --sign - "$STAGE/OwpenGram.app"
-codesign --verify --deep --strict "$STAGE/OwpenGram.app"
+codesign --force --deep --sign - "$STAGE/Orbit.app"
+codesign --verify --deep --strict "$STAGE/Orbit.app"
 ok "Stripped to $(du -sh "$STAGED_BIN" | cut -f1), ad-hoc signed"
 
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -volname OwpenGram -srcfolder "$STAGE" -ov -format UDZO "$PKG_DIR/OwpenGram-macos.dmg" >/dev/null
+hdiutil create -volname Orbit -srcfolder "$STAGE" -ov -format UDZO "$PKG_DIR/Orbit-macos.dmg" >/dev/null
 rm "$STAGE/Applications"
-ditto -c -k --keepParent "$STAGE/OwpenGram.app" "$PKG_DIR/OwpenGram-macos.zip"
-( cd "$PKG_DIR" && shasum -a 256 OwpenGram-macos.dmg OwpenGram-macos.zip > SHA256SUMS.txt )
-# Drop the staged copy: every extra OwpenGram.app on disk shows up as one more
-# "OwpenGram" in Spotlight / the Applications launcher.
+ditto -c -k --keepParent "$STAGE/Orbit.app" "$PKG_DIR/Orbit-macos.zip"
+( cd "$PKG_DIR" && shasum -a 256 Orbit-macos.dmg Orbit-macos.zip > SHA256SUMS.txt )
+# Drop the staged copy: every extra Orbit.app on disk shows up as one more
+# "Orbit" in Spotlight / the Applications launcher.
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-"$LSREGISTER" -u "$STAGE/OwpenGram.app" 2>/dev/null || true
+"$LSREGISTER" -u "$STAGE/Orbit.app" 2>/dev/null || true
 rm -rf "$STAGE"
 
 ok "Package ready in $PKG_DIR:"
-ls -lh "$PKG_DIR"/OwpenGram-macos.* "$PKG_DIR/SHA256SUMS.txt"
+ls -lh "$PKG_DIR"/Orbit-macos.* "$PKG_DIR/SHA256SUMS.txt"
 echo ""
-echo "Release assets: OwpenGram-macos.dmg (and .zip). Not notarized: first launch = right-click -> Open."
+echo "Release assets: Orbit-macos.dmg (and .zip). Not notarized: first launch = right-click -> Open."

@@ -323,16 +323,10 @@ void InnerWidget::createProfileTop() {
 		});
 		return raw;
 	};
-	const auto buttons = {
-		addButton(makeGiftsButton()),
-		addButton(makeArchiveButton()),
-		addButton(makeRecentButton()),
-	};
+	const auto gifts = addButton(makeGiftsButton());
 	stack.finalize();
-	// Layout insertion shows even wrappers whose initial toggle is off.
-	for (const auto button : buttons) {
-		button->finishAnimating();
-	}
+	// Layout insertion shows even a wrapper whose initial toggle is off.
+	gifts->finishAnimating();
 
 	finalizeTop(false);
 }
@@ -545,31 +539,11 @@ void InnerWidget::enableBackButton() {
 
 void InnerWidget::showFinished() {
 	_showFinished.fire({});
-
-	const auto window = _controller->parentController();
-	window->checkHighlightControl(u"my-profile/posts"_q, _albumsWrap);
-	if (window->highlightControlId() == u"my-profile/posts/add-album"_q) {
-		window->setHighlightControlId(QString());
-		if (_albumsWrap) {
-			::Settings::HighlightWidget(_albumsWrap);
-		}
-		_controller->uiShow()->show(Box(
-			NewAlbumBox,
-			_controller,
-			_peer,
-			StoryId(),
-			[=](Data::StoryAlbum album) { albumAdded(album); }));
-	}
 }
 
 void InnerWidget::finalizeTop(bool addAlbumsSkip) {
-	const auto addPossibleAlbums = !_addingToAlbumId
-		&& (_albumId.current() != Data::kStoriesAlbumIdArchive);
-	if (addPossibleAlbums) {
-		if (addAlbumsSkip) {
-			Ui::AddSkip(_top);
-		}
-		setupAlbums();
+	if (addAlbumsSkip) {
+		Ui::AddSkip(_top);
 	}
 	_top->resizeToWidth(width());
 
@@ -929,7 +903,7 @@ rpl::producer<Data::StoryAlbumUpdate> InnerWidget::changes() const {
 void InnerWidget::reload() {
 	auto old = std::exchange(_list, object_ptr<Media::ListWidget>(nullptr));
 	setupList();
-	setupEmpty();
+	_list->resizeToWidth(width());
 	old.destroy();
 
 	resizeToWidth(width());

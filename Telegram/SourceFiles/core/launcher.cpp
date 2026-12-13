@@ -227,7 +227,7 @@ void ComputeInstallationTag() {
 
 bool MoveLegacyAlphaFolder(const QString &folder, const QString &file) {
 	const auto was = cExeDir() + folder;
-	const auto now = cExeDir() + u"TelegramForcePortable"_q;
+	const auto now = cExeDir() + u"OrbitForcePortable"_q;
 	if (QDir(was).exists() && !QDir(now).exists()) {
 		const auto oldFile = was + "/tdata/" + file;
 		const auto newFile = was + "/tdata/alpha";
@@ -260,7 +260,7 @@ bool CheckPortableVersionFolder() {
 		return false;
 	}
 
-	const auto portable = cExeDir() + u"TelegramForcePortable"_q;
+	const auto portable = cExeDir() + u"OrbitForcePortable"_q;
 	QFile key(portable + u"/tdata/alpha"_q);
 	if (cAlphaVersion()) {
 		Assert(*AlphaPrivateKey != 0);
@@ -397,7 +397,7 @@ int Launcher::exec() {
 	}
 
 	// Before Logs::start(), which is where the working directory gets
-	// chosen: a translocated bundle never sees its TelegramForcePortable.
+	// chosen: a translocated bundle never sees its OrbitForcePortable.
 	if (!Platform::CheckAppTranslocation()) {
 		return 0;
 	}
