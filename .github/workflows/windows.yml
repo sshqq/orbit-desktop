@@ -176,6 +176,11 @@ jobs:
         timeout-minutes: 280
         continue-on-error: ${{ matrix.stage == 'libraries-1' }}
         run: |
+          rem build_ffmpeg_win.sh appends ":$PKG_CONFIG_PATH". When that is empty,
+          rem MSYS2 leaves the path with the trailing colon unconverted and
+          rem pkg-config finds nothing, so give it a second valid entry.
+          set "HOME_PATH=%userprofile:\=/%"
+          set "PKG_CONFIG_PATH=/c%HOME_PATH:~2%/TBuild/Libraries/win64/local/lib/pkgconfig"
           call %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
           if errorlevel 1 exit /b 1
           >%LibrariesPath%\cache_keys\_complete echo %CACHE_KEY%
