@@ -258,7 +258,10 @@ jobs:
 
           if errorlevel 1 exit /b 1
 
-          cmake --build ..\out --config Release --target Telegram --parallel
+          rem Four compilers at once run out of memory, a second pass builds what is left.
+          cmake --build ..\out --config Release --target Telegram --parallel -- /p:CL_MPCount=3
+          if not errorlevel 1 exit /b 0
+          cmake --build ..\out --config Release --target Telegram -- /p:CL_MPCount=1
 
       - name: Upload Orbit.exe.
         if: matrix.stage == 'app'
