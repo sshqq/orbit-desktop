@@ -2099,6 +2099,8 @@ win_mac:
 # revisions ride in the version for that, and the counter in front of them
 # flushes a cache whose generated source the CI prune had already deleted.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
+# On Windows its Cargo.lock is taken as well: it pins serde 1.0.229, which was
+# yanked from crates.io, and cargo accepts a yanked version only from a lock.
 stage('tdesktop_rust', """
 version: 2.""" + tlottieRevision + '.' + walletEngineRevision + """
 depends:patches/wallet-engine.patch
@@ -2124,6 +2126,7 @@ win:
     echo pub use ::tlottie;> src\\lib.rs
     echo pub use ::wallet_engine;>> src\\lib.rs
     cargo add --path ..\\tlottie --features c-api
+    copy /Y ..\\wallet-engine\\Cargo.lock Cargo.lock
     cargo add --path ..\\wallet-engine
     cargo rustc --lib --release ^
         --crate-type staticlib --crate-type cdylib ^
