@@ -39,11 +39,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "apiwrap.h"
 #include "media/audio/media_audio.h"
 #include "core/application.h"
-#include "wallet/wallet_address.h"
-#include "wallet/wallet_fiat.h"
-#include "wallet/wallet_panel.h"
-#include "wallet/wallet_session.h"
-#include "wallet/wallet_ton_connect.h"
 #include "window/window_controller.h"
 #include "window/window_session_controller.h"
 #include "core/click_handler_types.h"
@@ -98,7 +93,6 @@ namespace {
 constexpr auto kNotificationTextLimit = 255;
 constexpr auto kPinnedMessageTextLimit = 16;
 constexpr auto kMinLoginCode = 5;
-constexpr auto kTonConnectRequestMaxDelay = 24 * 3600 * crl::time(1000);
 
 using ItemPreview = HistoryView::ItemPreview;
 
@@ -129,38 +123,6 @@ template <typename T>
 		LOG(("API Error: %1 received.").arg(name));
 	}
 	return PreparedServiceText{ { tr::lng_message_empty(tr::now) } };
-}
-
-[[nodiscard]] bool TonConnectRequestPending(
-		not_null<const HistoryServiceTonConnectRequest*> request) {
-	return !request->accepted
-		&& !request->declined
-		&& (request->expires > base::unixtime::now());
-}
-
-[[nodiscard]] QString TonConnectAppName(
-		not_null<Main::Session*> session,
-		not_null<const HistoryServiceTonConnectRequest*> request) {
-	const auto info = session->wallet().tonConnect().session(
-		request->sessionId);
-	return (info && info->manifest)
-		? Wallet::TonConnectManifestName(*info->manifest)
-		: Wallet::TonConnectDappName(request->dappName);
-}
-
-[[nodiscard]] bool TonConnectTopicReviewable(const QString &topic) {
-	return (topic != u"signData"_q)
-		&& (topic != u"signMessage"_q)
-		&& (topic != u"disconnect"_q);
-}
-
-[[nodiscard]] ClickHandlerPtr TonConnectRequestLink(FullMsgId itemId) {
-	return std::make_shared<LambdaClickHandler>([=](ClickContext context) {
-		const auto my = context.other.value<ClickHandlerContext>();
-		if (const auto window = my.sessionWindow.get()) {
-			Wallet::OpenTonConnectRequest(window, itemId);
-		}
-	});
 }
 
 [[nodiscard]] TextWithEntities SpoilerLoginCode(
@@ -5033,18 +4995,12 @@ TextWithEntities HistoryItem::notificationText(
 		if (_media && !isService()) {
 			return _media->notificationText();
 		}
-		const auto request = Get<HistoryServiceTonConnectRequest>();
-		if (request && !request->notificationText.empty()) {
-			return request->notificationText;
-		} else if (!emptyText()) {
+		if (!emptyText()) {
 			return _text;
 		}
 		return TextWithEntities();
 	}();
-	// A transfer's amount and comment are never a login code.
-	if (options.spoilerLoginCode
-		&& !out()
-		&& !Has<HistoryServiceGramTransfer>()) {
+	if (options.spoilerLoginCode && !out()) {
 		const auto peer = history()->peer;
 		if (peer->isNotificationsUser()) {
 			result = SpoilerLoginCode(std::move(result), kMinLoginCode);
@@ -5931,26 +5887,6 @@ void HistoryItem::createServiceFromMtp(const MTPDmessageService &message) {
 						item));
 			}
 		});
-	} else if (type == mtpc_messageActionGramTransfer) {
-		const auto &data = action.c_messageActionGramTransfer();
-		UpdateComponents(HistoryServiceGramTransfer::Bit());
-		const auto transfer = Get<HistoryServiceGramTransfer>();
-		transfer->amount = data.vamount().v;
-		transfer->peerAddress = qs(data.vpeer_address());
-		transfer->transactionId = qs(data.vtransaction_id());
-		transfer->comment = qs(data.vcomment().value_or_empty());
-		transfer->commentEncrypted = data.is_comment_encrypted();
-	} else if (type == mtpc_messageActionWalletTonConnectRequest) {
-		const auto &data = action.c_messageActionWalletTonConnectRequest();
-		UpdateComponents(HistoryServiceTonConnectRequest::Bit());
-		const auto request = Get<HistoryServiceTonConnectRequest>();
-		request->sessionId = uint64(data.vsession_id().v);
-		request->topic = qs(data.vtopic().value_or_empty());
-		request->dappName = qs(data.vdapp_name().value_or_empty());
-		request->expires = data.vexpires().v;
-		request->accepted = data.is_accepted();
-		request->declined = data.is_declined();
-		setupTonConnectRequest();
 	} else if (type == mtpc_messageActionGroupCall
 		|| type == mtpc_messageActionGroupCallScheduled) {
 		const auto started = (type == mtpc_messageActionGroupCall);
@@ -6501,12 +6437,39 @@ void HistoryItem::setServiceMessageByAction(const MTPmessageAction &action) {
 		return preparePaymentSentText();
 	};
 
-	auto prepareGramTransfer = [&](const MTPDmessageActionGramTransfer &) {
-		return prepareGramTransferText();
+	auto prepareGramTransfer = [&](const MTPDmessageActionGramTransfer &data) {
+		auto result = PreparedServiceText();
+		const auto amount = data.vamount().v;
+		result.text = (out()
+			? tr::lng_action_gram_transfer_sent_unknown
+			: tr::lng_action_gram_transfer_received_unknown)(
+				tr::now,
+				lt_amount,
+				tr::lng_action_gram_transfer_amount(
+					tr::now,
+					lt_count,
+					amount / float64(Ui::kNanosInOne),
+					lt_amount,
+					tr::marked(Ui::FormatTonAmount(amount).full),
+					tr::marked),
+				tr::marked);
+		return result;
 	};
 
-	auto prepareTonConnectRequest = [&](const MTPDmessageActionWalletTonConnectRequest &) {
-		return prepareTonConnectRequestText();
+	auto prepareTonConnectRequest = [&](const MTPDmessageActionWalletTonConnectRequest &data) {
+		auto result = PreparedServiceText();
+		result.text = data.is_accepted()
+			? tr::lng_action_ton_connect_accepted_unknown(
+				tr::now,
+				tr::marked)
+			: data.is_declined()
+			? tr::lng_action_ton_connect_declined_unknown(
+				tr::now,
+				tr::marked)
+			: tr::lng_action_ton_connect_expired_unknown(
+				tr::now,
+				tr::marked);
+		return result;
 	};
 
 	auto prepareNoPaidMessagesTokenUsed = [this](const MTPDmessageActionNoPaidMessagesTokenUsed &) {
@@ -8821,139 +8784,6 @@ PreparedServiceText HistoryItem::preparePaymentSentText() {
 	return result;
 }
 
-PreparedServiceText HistoryItem::prepareGramTransferText(
-		bool includeComment) {
-	auto result = PreparedServiceText();
-	const auto transfer = Get<HistoryServiceGramTransfer>();
-	if (!transfer) {
-		return result;
-	}
-	auto amount = tr::lng_action_gram_transfer_amount(
-		tr::now,
-		lt_count,
-		transfer->amount / float64(Ui::kNanosInOne),
-		lt_amount,
-		tr::marked(Ui::FormatTonAmount(transfer->amount).full),
-		tr::marked);
-	const auto usdPerGram = history()->session().appConfig().get<float64>(
-		u"ton_usd_rate"_q,
-		0.);
-	if (usdPerGram > 0.) {
-		amount = tr::lng_action_gram_transfer_amount_fiat(
-			tr::now,
-			lt_amount,
-			amount,
-			lt_fiat,
-			tr::marked(Wallet::FormatFiat(
-				transfer->amount,
-				Wallet::FiatRate{ u"USD"_q, usdPerGram })),
-			tr::marked);
-	}
-	const auto hidden = history()->peer->isNotificationsUser();
-	auto name = tr::marked();
-	if (!hidden) {
-		const auto counterparty = out() ? history()->peer : from();
-		const auto user = history()->owner().userLoaded(
-			peerToUser(counterparty->id));
-		if (user && !user->shortName().isEmpty()) {
-			name = tr::link(user->shortName(), 1);
-			result.links.push_back(user->createOpenLink());
-		} else if (const auto address = Wallet::ParseAddress(
-				transfer->peerAddress)) {
-			name = tr::marked(Wallet::FormatFriendly(
-				address->raw,
-				address->bounceable,
-				address->testnet));
-		}
-	}
-	if (hidden && !out()) {
-		result.text = tr::lng_action_gram_transfer_received_unknown(
-			tr::now,
-			lt_amount,
-			amount,
-			tr::marked);
-	} else if (name.empty()) {
-		result.text = (out()
-			? tr::lng_action_gram_transfer_sent_unknown
-			: tr::lng_action_gram_transfer_received_unknown)(
-				tr::now,
-				lt_amount,
-				amount,
-				tr::marked);
-	} else if (out()) {
-		result.text = tr::lng_action_gram_transfer_sent(
-			tr::now,
-			lt_amount,
-			amount,
-			lt_user,
-			name,
-			tr::marked);
-	} else {
-		result.text = tr::lng_action_gram_transfer_received(
-			tr::now,
-			lt_user,
-			name,
-			lt_amount,
-			amount,
-			tr::marked);
-	}
-	const auto comment = includeComment ? transfer->commentText() : QString();
-	if (!comment.isEmpty()) {
-		result.text = tr::lng_action_gram_transfer_comment(
-			tr::now,
-			lt_text,
-			result.text,
-			lt_comment,
-			tr::marked(comment),
-			tr::marked);
-	}
-	return result;
-}
-
-PreparedServiceText HistoryItem::prepareTonConnectRequestText() {
-	auto result = PreparedServiceText();
-	const auto request = Get<HistoryServiceTonConnectRequest>();
-	if (!request) {
-		return result;
-	}
-	request->notificationText = {};
-	const auto name = TonConnectAppName(&_history->session(), request);
-	const auto app = tr::bold(name);
-	const auto pick = [&](auto &&named, auto &&unknown) {
-		return name.isEmpty()
-			? unknown(tr::now, tr::marked)
-			: named(tr::now, lt_app, app, tr::marked);
-	};
-	if (request->accepted) {
-		result.text = pick(
-			tr::lng_action_ton_connect_accepted,
-			tr::lng_action_ton_connect_accepted_unknown);
-	} else if (request->declined) {
-		result.text = pick(
-			tr::lng_action_ton_connect_declined,
-			tr::lng_action_ton_connect_declined_unknown);
-	} else if (!TonConnectRequestPending(request)) {
-		result.text = pick(
-			tr::lng_action_ton_connect_expired,
-			tr::lng_action_ton_connect_expired_unknown);
-	} else {
-		const auto text = Wallet::TonConnectRequestText(request->topic, name);
-		if (TonConnectTopicReviewable(request->topic)) {
-			request->notificationText = text;
-			result.text = tr::lng_action_ton_connect_review(
-				tr::now,
-				lt_text,
-				text,
-				lt_arrow,
-				Ui::Text::IconEmoji(&st::textMoreIconEmoji),
-				tr::marked);
-		} else {
-			result.text = text;
-		}
-	}
-	return result;
-}
-
 PreparedServiceText HistoryItem::prepareStoryMentionText() {
 	auto result = PreparedServiceText();
 	const auto peer = history()->peer;
@@ -9239,56 +9069,6 @@ void HistoryItem::setupTTLChange() {
 
 	UpdateComponents(HistoryServiceTTLChange::Bit());
 	Get<HistoryServiceTTLChange>()->link = std::move(link);
-}
-
-void HistoryItem::setupTonConnectRequest() {
-	const auto request = Get<HistoryServiceTonConnectRequest>();
-	Assert(request != nullptr);
-
-	const auto sessionId = request->sessionId;
-	auto &wallet = _history->session().wallet();
-	if (TonConnectRequestPending(request)) {
-		setCustomServiceLink(TonConnectRequestLink(fullId()));
-		// WHY: nothing else loads the wallet for an incoming request, and
-		// the store that names the dApp fills only once the wallet is
-		// Ready, so the first pending request asks for that one load.
-		wallet.ensureLoaded();
-		armTonConnectRequestExpiry();
-	}
-	wallet.tonConnect().updates(
-	) | rpl::filter([=](uint64 id) {
-		return !id || (id == sessionId);
-	}) | rpl::on_next([=] {
-		updateTonConnectRequestText();
-	}, Get<HistoryServiceTonConnectRequest>()->lifetime);
-}
-
-void HistoryItem::armTonConnectRequestExpiry() {
-	const auto request = Get<HistoryServiceTonConnectRequest>();
-	if (!request || !TonConnectRequestPending(request)) {
-		return;
-	}
-	const auto session = &_history->session();
-	const auto delay = crl::time(request->expires - base::unixtime::now());
-	base::call_delayed(
-		std::clamp(delay * 1000, crl::time(0), kTonConnectRequestMaxDelay),
-		session,
-		[session, id = fullId()] {
-			if (const auto item = session->data().message(id)) {
-				item->updateTonConnectRequestText();
-				item->armTonConnectRequestExpiry();
-			}
-		});
-}
-
-void HistoryItem::updateTonConnectRequestText() {
-	const auto request = Get<HistoryServiceTonConnectRequest>();
-	if (!request) {
-		return;
-	} else if (!TonConnectRequestPending(request)) {
-		RemoveComponents(HistoryServiceCustomLink::Bit());
-	}
-	updateServiceText(prepareTonConnectRequestText());
 }
 
 void HistoryItem::clearDependencyMessage() {

@@ -41,7 +41,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/view/history_view_schedule_box.h"
 #include "history/view/history_view_scheduled_section.h"
 #include "menu/menu_send.h"
-#include "wallet/wallet_panel.h"
 #include "data/data_types.h"
 #include "styles/style_calls.h" // groupCallBoxLabel
 #include "styles/style_chat_helpers.h"
@@ -744,7 +743,7 @@ void MentionClickHandler::onClick(ClickContext context) const {
 			: Core::App().activeWindow()
 			? Core::App().activeWindow()->sessionController()
 			: nullptr;
-		if (use && !Wallet::OpenWalletInsteadOfOldBot(use, _tag.mid(1))) {
+		if (use) {
 			use->showPeerByLink(Window::PeerByLinkInfo{
 				.usernameOrId = _tag.mid(1),
 				.resolveType = Window::ResolveType::Mention,
@@ -997,7 +996,8 @@ void TonAddressClickHandler::onClick(ClickContext context) const {
 	}
 	const auto my = context.other.value<ClickHandlerContext>();
 	if (const auto controller = my.sessionWindow.get()) {
-		Wallet::OpenAddressEntity(controller, _address);
+		QGuiApplication::clipboard()->setText(_address);
+		controller->showToast(tr::lng_text_copied(tr::now));
 	}
 }
 

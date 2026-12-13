@@ -68,6 +68,7 @@ jobs:
         run: |
           cd $TBUILD/$REPO_NAME
           git submodule update --init --depth=1
+          git -C Telegram/ThirdParty/widget-sandbox submodule update --init --depth=1
           python scripts/apply-submodule-patches.py
 
       - name: First set up.
@@ -206,7 +207,7 @@ jobs:
         shell: bash
         run: |
           df -h /c /d || true
-          bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" tdesktop_rust/out -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*' -o -path '*/src/wallet_engine/*'
+          bash "$TBUILD/$REPO_NAME/Telegram/build/libraries_prune.sh" "$LibrariesPath" -name '*.lib' -o -name '*.a' -o -name '*.exe' -o -name '*.h' -o -name '*.hpp' -o -name '*.inc' -o -name '*.cmake' -o -name '*.pc' -o -path '*/include/*' -o -path '*/objects-*' -o -path '*/cache_keys/*' -o -path '*/patches/*' -o -path '*/nv-codec-headers/*'
           df -h /c /d || true
 
       - name: Save ThirdParty cache.

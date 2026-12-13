@@ -31,11 +31,9 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "tgw/tgw_state.h"
 #include "tgw/tgw_storage.h"
 #include "tgw/tgw_theme.h"
-#include "tgw/tgw_wallet.h"
 #include "twidget/sdk_policy.h"
 #include "twidget/widget_host.h"
 #include "ui/style/style_core_scale.h"
-#include "wallet/wallet_panel.h"
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QtCore/QStringDecoder>
@@ -1037,11 +1035,6 @@ std::shared_ptr<MessageMemory> Runtime::RememberMessage(
 				i->second.remove(removed);
 			}
 		}, session->lifetime());
-		Wallet::AvailableValue(
-			session
-		) | rpl::skip(1) | rpl::on_next([=](bool) {
-			WalletAvailabilityChanged(session);
-		}, session->lifetime());
 		session->lifetime().add([=] {
 			Runtimes().sessions.remove(session);
 		});
@@ -1063,26 +1056,6 @@ std::shared_ptr<MessageMemory> Runtime::RememberMessage(
 	}
 	RememberHtml(*memory, html);
 	return memory;
-}
-
-void Runtime::WalletAvailabilityChanged(not_null<Main::Session*> session) {
-	auto items = base::flat_set<not_null<HistoryItem*>>();
-	for (const auto &runtime : Runtimes().list) {
-		const auto item = runtime->_item;
-		if (runtime->_context.flags.canQuery
-			&& (&item->history()->session() == session)) {
-			items.emplace(item);
-		}
-	}
-	for (const auto &item : items) {
-		item->history()->owner().requestItemViewRefresh(item);
-	}
-	if (!items.empty()) {
-		// WHY: availability changes arrive from MTP answers, not from
-		// applyUpdates, so nothing else flushes the pending refresh and the
-		// chat would neither lay out nor start the new widget host.
-		session->data().sendHistoryChangeNotifications();
-	}
 }
 
 void Runtime::PostCheck() {
@@ -1684,7 +1657,8 @@ void Runtime::botRequested(
 		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
 	} else if (call) {
-		walletCalled(*call, std::move(respond));
+		addNote(u"Wallet calls are not supported."_q);
+		respond({ .failure = twidget::WidgetRequestFailure::Failed });
 		return;
 	}
 	// conformance runs play their bot here: the bridge refuses local messages
@@ -1692,23 +1666,6 @@ void Runtime::botRequested(
 		return;
 	}
 	_bridge->request(data, wallet, std::move(respond));
-}
-
-void Runtime::walletCalled(
-		const twidget::WalletCall &call,
-		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond) {
-	const auto window = _window.data();
-	const auto refusal = !queryVisible()
-		? u"Wallet call refused, the widget is not visible."_q
-		: !window
-		? u"Wallet call refused, the widget has no window."_q
-		: QString();
-	if (!refusal.isEmpty()) {
-		addNote(refusal);
-		respond({ .failure = twidget::WidgetRequestFailure::Failed });
-		return;
-	}
-	RunWalletCall(_item, window, call, std::move(respond));
 }
 
 void Runtime::copyRequested(

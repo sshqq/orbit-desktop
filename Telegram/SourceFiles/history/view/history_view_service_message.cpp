@@ -216,9 +216,6 @@ int WideChatWidth() {
 }
 
 bool ServiceAllowsSwipeReply(not_null<const HistoryItem*> item) {
-	if (item->Has<HistoryServiceGramTransfer>()) {
-		return true;
-	}
 	const auto media = item->media();
 	const auto gift = media ? media->gift() : nullptr;
 	if (!gift) {
@@ -659,7 +656,6 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 	const auto media = this->media();
 	const auto mediaDisplayed = media && media->isDisplayed();
 	const auto onlyMedia = (mediaDisplayed && media->hideServiceText());
-	const auto gramTransfer = data()->Has<HistoryServiceGramTransfer>();
 
 	if (_reactions) {
 		const auto reactionsHeight = st::mediaInBubbleSkip + _reactions->height();
@@ -716,13 +712,6 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 		p.setPen(st->msgServiceFg());
 		p.setFont(st::msgServiceFont);
 		prepareCustomEmojiPaint(p, context, text());
-		const auto selection = !gramTransfer
-			? context.selection
-			: (context.selection == FullSelection)
-			? AllTextSelection
-			: snapSelection(
-				std::min(int(context.selection.from), text().length()),
-				std::min(int(context.selection.to), text().length()));
 		text().draw(p, {
 			.position = trect.topLeft(),
 			.availableWidth = trect.width(),
@@ -733,16 +722,14 @@ void Service::draw(Painter &p, const PaintContext &context) const {
 			.pausedEmoji = context.paused || On(PowerSaving::kEmojiChat),
 			.pausedSpoiler = context.paused || On(PowerSaving::kChatSpoiler),
 			.fullWidthSelection = false,
-			.selection = selection,
+			.selection = context.selection,
 		});
 	}
 	if (mediaDisplayed) {
 		const auto left = g.left() + (g.width() - media->width()) / 2;
 		const auto top = g.top() + (onlyMedia ? 0 : (g.height() - media->height()));
 		const auto position = QPoint(left, top);
-		const auto selection = gramTransfer
-			? UnshiftItemSelection(context.selection, text())
-			: TextSelection();
+		const auto selection = TextSelection();
 		const auto roll = media->bubbleRoll();
 		if (roll) {
 			const auto center = QRectF(
@@ -912,12 +899,6 @@ TextState Service::textState(QPoint point, StateRequest request) const {
 		}
 	} else if (mediaDisplayed && point.y() >= mediaTop) {
 		result = media->textState(mediaPoint, request);
-		if (item->Has<HistoryServiceGramTransfer>()) {
-			AddTextStateOffset(&result, text().length());
-		}
-	} else if (item->Has<HistoryServiceGramTransfer>()
-		&& point.y() >= trect.y() + trect.height()) {
-		SetTextStatePosition(&result, text().length(), false);
 	}
 	return result;
 }
@@ -926,47 +907,7 @@ void Service::updatePressed(QPoint point) {
 }
 
 TextForMimeData Service::selectedText(TextSelection selection) const {
-	const auto transfer = data()->Get<HistoryServiceGramTransfer>();
-	const auto sentenceSelection = !transfer
-		? selection
-		: (selection == FullSelection)
-		? AllTextSelection
-		: snapSelection(
-			std::min(int(selection.from), text().length()),
-			std::min(int(selection.to), text().length()));
-	auto result = text().toTextForMimeData(sentenceSelection);
-	if (selection == FullSelection) {
-		if (transfer) {
-			const auto comment = transfer->commentText();
-			if (!comment.isEmpty()) {
-				result.rich = tr::lng_action_gram_transfer_comment(
-					tr::now,
-					lt_text,
-					result.rich,
-					lt_comment,
-					tr::marked(comment),
-					tr::marked);
-				result.expanded = tr::lng_action_gram_transfer_comment(
-					tr::now,
-					lt_text,
-					result.expanded,
-					lt_comment,
-					comment);
-			}
-		}
-	} else if (transfer) {
-		const auto media = this->media();
-		if (media && media->isDisplayed()) {
-			auto comment = media->selectedText(
-				UnshiftItemSelection(selection, text()));
-			if (result.empty()) {
-				result = std::move(comment);
-			} else if (!comment.empty()) {
-				result.append(u"\n\n"_q).append(std::move(comment));
-			}
-		}
-	}
-	return result;
+	return text().toTextForMimeData(selection);
 }
 
 SelectedQuote Service::selectedQuote(TextSelection selection) const {
@@ -981,32 +922,7 @@ TextSelection Service::selectionFromQuote(
 TextSelection Service::adjustSelection(
 		TextSelection selection,
 		TextSelectType type) const {
-	if (!data()->Has<HistoryServiceGramTransfer>()) {
-		return text().adjustSelection(selection, type);
-	} else if (selection == FullSelection) {
-		return selection;
-	}
-	const auto media = this->media();
-	const auto mediaDisplayed = media && media->isDisplayed();
-	const auto length = text().length();
-	const auto mediaLength = mediaDisplayed ? media->fullSelectionLength() : 0;
-	const auto end = length + mediaLength;
-	selection = snapSelection(
-		std::min(int(selection.from), end),
-		std::min(int(selection.to), end));
-	if (selection.to <= length) {
-		return text().adjustSelection(selection, type);
-	}
-	const auto comment = ShiftItemSelection(
-		media->adjustSelection(UnshiftItemSelection(selection, text()), type),
-		text());
-	if (selection.from >= length) {
-		return comment;
-	}
-	const auto sentence = text().adjustSelection(
-		{ selection.from, uint16(length) },
-		type);
-	return { sentence.from, comment.to };
+	return text().adjustSelection(selection, type);
 }
 
 EmptyPainter::EmptyPainter(not_null<History*> history)

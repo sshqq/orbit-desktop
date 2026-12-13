@@ -19,7 +19,6 @@ class SessionController;
 
 namespace Info::Profile {
 
-class BalancePill;
 class MusicButton;
 
 class PillsRow final {
@@ -42,7 +41,6 @@ private:
 	void layout();
 
 	const not_null<Ui::RpWidget*> _parent;
-	const std::unique_ptr<BalancePill> _balance;
 	const std::unique_ptr<MusicButton> _music;
 	rpl::variable<int> _reserve = 0;
 	int _outerWidth = 0;

@@ -2055,14 +2055,9 @@ release:
     buildTd Release
 """)
 
-# Neither this stage nor wallet-engine below builds anything any more: they
-# are the sources tdesktop_rust compiles. The CI prune used to strip both
-# down to their headers while their stage keys stayed valid, leaving a cache
-# that skips them and cannot rebuild tdesktop_rust. The version re-clones
-# them once over such a cache. The revisions are named here because the
-# umbrella stage has to see them, see there.
+# This stage builds nothing: it is the source tdesktop_rust compiles. The
+# revision is named here because the umbrella stage has to see it, see there.
 tlottieRevision = '92df98dc20'
-walletEngineRevision = 'e59e0d89d7ee90c388bf36e3334c5b276f396697'
 stage('tlottie', """
 version: 2
     git clone https://github.com/dkaraush/tlottie.git
@@ -2070,40 +2065,21 @@ version: 2
     git checkout """ + tlottieRevision + """
 """)
 
-stage('wallet-engine', """
-version: 2
-depends:patches/wallet-engine.patch
-win:
-    SET "GIT_LFS_SKIP_SMUDGE=1"
-mac:
-    export GIT_LFS_SKIP_SMUDGE=1
-win_mac:
-    git clone https://github.com/i582/wallet-engine.git
-    cd wallet-engine
-    git checkout """ + walletEngineRevision + """
-    git apply ../patches/wallet-engine.patch
-""")
-
 # Every Rust library is built into one archive. A Rust staticlib carries its
 # own copy of the standard library, so building them separately defines the
 # runtime symbols that must stay global twice, which the linker refuses, and
 # duplicates the rest of std in the binary. The umbrella crate is generated
-# here rather than kept in a repository of its own: it is two dependency lines
-# and two re-exports, and the pinned revisions stay visible in the stages
-# above. The profile lives on the command line because a dependency's own
-# [profile] is ignored by cargo; lto and panic cannot be set per package, so
-# they are stated once, while opt-level keeps the level each library asked for.
-# The commands below never name the pinned revisions, they only point cargo
-# at the two checkouts, so nothing in this stage's key would change when one
-# of them is repinned and a warm cache would keep the previous binding. The
-# revisions ride in the version for that, and the counter in front of them
-# flushes a cache whose generated source the CI prune had already deleted.
-# The wallet-engine patch rewrites those sources, so it is a dependency here.
-# On Windows its Cargo.lock is taken as well: it pins serde 1.0.229, which was
-# yanked from crates.io, and cargo accepts a yanked version only from a lock.
+# here rather than kept in a repository of its own: it is one dependency line
+# and one re-export, and the pinned revision stays visible in the stage above.
+# The profile lives on the command line because a dependency's own [profile] is
+# ignored by cargo; lto and panic cannot be set per package, so they are stated
+# once, while opt-level keeps the level the library asked for.
+# The commands below never name the pinned revision, they only point cargo at
+# the checkout, so nothing in this stage's key would change when it is repinned
+# and a warm cache would keep the previous build. The revision rides in the
+# version for that.
 stage('tdesktop_rust', """
-version: 2.""" + tlottieRevision + '.' + walletEngineRevision + """
-depends:patches/wallet-engine.patch
+version: 3.""" + tlottieRevision + """
 win:
     SET "RUSTUP_HOME=%THIRDPARTY_DIR%\\rust\\rustup"
     SET "CARGO_HOME=%THIRDPARTY_DIR%\\rust\\cargo"
@@ -2124,12 +2100,9 @@ win:
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
     echo pub use ::tlottie;> src\\lib.rs
-    echo pub use ::wallet_engine;>> src\\lib.rs
     cargo add --path ..\\tlottie --features c-api
-    copy /Y ..\\wallet-engine\\Cargo.lock Cargo.lock
-    cargo add --path ..\\wallet-engine
     cargo rustc --lib --release ^
-        --crate-type staticlib --crate-type cdylib ^
+        --crate-type staticlib ^
         %RUST_BUILD_STD% ^
         --target %RUST_TARGET% ^
         --config "profile.release.opt-level='z'" ^
@@ -2139,13 +2112,9 @@ win:
         --config "profile.release.package.tlottie.opt-level=3" ^
         --config "target.%RUST_TARGET%.rustflags=['-C','target-feature=+crt-static']" ^
         -- --print native-static-libs
-    mkdir out\\lib out\\include out\\include\\tlottie out\\include\\wallet_engine out\\src out\\src\\wallet_engine
+    mkdir out\\lib out\\include out\\include\\tlottie
     copy target\\%RUST_TARGET%\\release\\tdesktop_rust.lib out\\lib\\tdesktop_rust.lib
     copy ..\\tlottie\\include\\tlottie.h out\\include\\tlottie\\tlottie.h
-    cargo run --manifest-path ..\\wallet-engine\\bindgen\\cpp\\bindgen\\Cargo.toml --locked -- ^
-        --library --out-dir out\\include\\wallet_engine ^
-        target\\%RUST_TARGET%\\release\\tdesktop_rust.dll
-    move out\\include\\wallet_engine\\wallet_engine.cpp out\\src\\wallet_engine\\wallet_engine.cpp
 mac:
     export RUSTUP_HOME=$THIRDPARTY_DIR/rust/rustup
     export CARGO_HOME=$THIRDPARTY_DIR/rust/cargo
@@ -2158,12 +2127,11 @@ mac:
     if [ "$(echo $MACOSX_DEPLOYMENT_TARGET | cut -d. -f1)" -gt 11 ]; then export MACOSX_DEPLOYMENT_TARGET=11.0; fi
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
-    printf 'pub use ::tlottie;\\npub use ::wallet_engine;\\n' > src/lib.rs
+    printf 'pub use ::tlottie;\\n' > src/lib.rs
     cargo add --path ../tlottie --features c-api
-    cargo add --path ../wallet-engine
     buildOneArch() {
         cargo rustc --lib --release \\
-            --crate-type staticlib --crate-type cdylib \\
+            --crate-type staticlib \\
             --target $1 \\
             --config "profile.release.opt-level='z'" \\
             --config "profile.release.lto='thin'" \\
@@ -2174,13 +2142,9 @@ mac:
     }
     buildOneArch aarch64-apple-darwin
     buildOneArch x86_64-apple-darwin
-    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie $USED_PREFIX/include/wallet_engine $USED_PREFIX/src/wallet_engine
+    mkdir -p $USED_PREFIX/lib $USED_PREFIX/include/tlottie
     lipo -create target/aarch64-apple-darwin/release/libtdesktop_rust.a target/x86_64-apple-darwin/release/libtdesktop_rust.a -output $USED_PREFIX/lib/libtdesktop_rust.a
     cp ../tlottie/include/tlottie.h $USED_PREFIX/include/tlottie/tlottie.h
-    cargo run --manifest-path ../wallet-engine/bindgen/cpp/bindgen/Cargo.toml --locked -- \\
-        --library --out-dir $USED_PREFIX/include/wallet_engine \\
-        target/aarch64-apple-darwin/release/libtdesktop_rust.dylib
-    mv $USED_PREFIX/include/wallet_engine/wallet_engine.cpp $USED_PREFIX/src/wallet_engine/wallet_engine.cpp
 """)
 
 if win:

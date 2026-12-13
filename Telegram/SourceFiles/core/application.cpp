@@ -91,7 +91,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "payments/payments_checkout_process.h"
 #include "tgw/tgw_runtime.h"
 #include "export/export_manager.h"
-#include "wallet/wallet_panel.h"
 #include "webrtc/webrtc_environment.h"
 #include "webview/webview_interface.h"
 #include "window/window_saved_windows.h"
@@ -260,7 +259,6 @@ void Application::closeAdditionalWindows() {
 	for (const auto &[index, account] : _domain->accounts()) {
 		if (account->sessionExists()) {
 			account->session().attachWebView().closeAll();
-			Wallet::CloseWallet(&account->session());
 		}
 	}
 	_iv->closeAll();
@@ -1244,18 +1242,6 @@ void Application::checkStartUrls() {
 			if (url.scheme() == u"tonsite"_q) {
 				iv().showTonSite(url.toString(), {});
 				return false;
-			} else if (url.scheme() == u"ton"_q) {
-				const auto window = _lastActivePrimaryWindow;
-				const auto controller = (window && !window->locked())
-					? window->sessionController()
-					: nullptr;
-				if (!controller) {
-					return true;
-				}
-				Wallet::OpenTransferLink(
-					controller,
-					url.toString(QUrl::FullyEncoded));
-				return false;
 			} else if (_lastActivePrimaryWindow) {
 				const auto local = TryConvertUrlToLocal(url.toString());
 				return IsGetPremiumLocalUrl(local)
@@ -1849,8 +1835,7 @@ bool Application::closeActiveWindow() {
 	} else if (_iv->closeActive()
 		|| Iv::Editor::CloseActiveWindow()
 		|| calls().closeCurrentActiveCall()
-		|| (_savedWindows && _savedWindows->closeActiveShell())
-		|| Wallet::CloseActiveWindow()) {
+		|| (_savedWindows && _savedWindows->closeActiveShell())) {
 		return true;
 	} else if (const auto window = activeWindow()) {
 		if (window->widget()->isActive()) {
@@ -1867,8 +1852,7 @@ bool Application::minimizeActiveWindow() {
 		return true;
 	} else if (_iv->minimizeActive()
 		|| Iv::Editor::MinimizeActiveWindow()
-		|| calls().minimizeCurrentActiveCall()
-		|| Wallet::MinimizeActiveWindow()) {
+		|| calls().minimizeCurrentActiveCall()) {
 		return true;
 	} else if (const auto window = activeWindow()) {
 		if (window->widget()->isActive()) {

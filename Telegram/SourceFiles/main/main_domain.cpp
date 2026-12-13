@@ -21,11 +21,10 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "mtproto/facade.h"
 #include "mtproto/mtp_instance.h"
 #include "storage/storage_domain.h"
+#include "storage/storage_passcode.h"
 #include "storage/storage_account.h"
 #include "storage/localstorage.h"
 #include "export/export_settings.h"
-#include "wallet/wallet_unlock.h"
-#include "wallet/wallet_vault.h"
 #include "window/notifications_manager.h"
 #include "window/window_controller.h"
 #include "data/data_peer_values.h" // Data::AmPremiumValue.
@@ -62,16 +61,6 @@ Domain::Domain(const QString &dataName)
 }
 
 Domain::~Domain() {
-	if (_walletKeyring) {
-		_walletKeyring->clear();
-	}
-}
-
-Wallet::VaultRuntime &Domain::walletKeyring() {
-	if (!_walletKeyring) {
-		_walletKeyring = std::make_shared<Wallet::VaultRuntime>(*this);
-	}
-	return *_walletKeyring;
 }
 
 bool Domain::started() const {
@@ -89,7 +78,7 @@ Storage::StartResult Domain::startWith(
 	const auto result = _local->start(std::move(derived));
 	if (result == Storage::StartResult::Success) {
 		activateAfterStarting();
-		Wallet::DropUnusedPasscode();
+		Storage::DropUnusedPasscode();
 		crl::on_main(&Core::App(), [=] { suggestExportIfNeeded(); });
 	} else {
 		Assert(!started());
@@ -124,9 +113,6 @@ bool Domain::tryPasscode(
 }
 
 void Domain::finish() {
-	if (_walletKeyring) {
-		_walletKeyring->clear();
-	}
 	_accountToActivate = -1;
 	_active.reset(nullptr);
 	base::take(_accounts);
@@ -165,9 +151,6 @@ int Domain::activeForStorage() const {
 }
 
 void Domain::resetWithForgottenPasscode() {
-	if (_walletKeyring) {
-		_walletKeyring->clear();
-	}
 	if (_accounts.empty()) {
 		_local->startFromScratch();
 		activateAfterStarting();
@@ -519,12 +502,10 @@ void Domain::removeRedundantAccounts() {
 		scheduleWriteAccounts();
 		_accountsChanges.fire({});
 	}
-	// Session teardown already removed the logged-out account's live keyring
-	// membership, including when its window keeps the account in the list.
 	// The last-logout case retains its checked clear and retry route, and
 	// passcodeRemovalAuthorized() stays true until that clear has landed.
 	if (!passcodeRemovalAuthorized()) {
-		Wallet::DropUnusedPasscode();
+		Storage::DropUnusedPasscode();
 	}
 }
 

@@ -774,48 +774,6 @@ bool Domain::wrapOnDiskOpensLocalKey(
 	return false;
 }
 
-WalletEngineValue Domain::readWalletKeyring() const {
-	using State = WalletEngineValue::State;
-	const auto name = ComputeWalletKeyringName(_dataName);
-	const auto path = BaseGlobalPath();
-	const auto base = path + name;
-	if (!QFileInfo::exists(base + 's')
-		&& !QFileInfo::exists(base + '0')
-		&& !QFileInfo::exists(base + '1')) {
-		return { .state = State::Absent };
-	} else if (!_localKey) {
-		return { .state = State::Broken };
-	}
-	FileReadDescriptor file;
-	if (!ReadEncryptedFile(file, name, path, _localKey)) {
-		return { .state = State::Broken };
-	}
-	auto bytes = QByteArray();
-	file.stream >> bytes;
-	if (!CheckStreamStatus(file.stream) || !file.stream.atEnd()) {
-		return { .state = State::Broken };
-	}
-	return { .state = State::Read, .bytes = std::move(bytes) };
-}
-
-bool Domain::writeWalletKeyring(const QByteArray &bytes) const {
-	Expects(_localKey != nullptr);
-
-	const auto path = BaseGlobalPath();
-	if (!QDir().exists(path) && !QDir().mkpath(path)) {
-		return false;
-	}
-	EncryptedDescriptor data(Serialize::bytearraySize(bytes));
-	data.stream << bytes;
-	FileWriteDescriptor file(ComputeWalletKeyringName(_dataName), path, true);
-	file.writeEncrypted(data, _localKey);
-	const auto written = file.finish();
-	if (!written) {
-		LOG(("Wallet Error: could not write the device keyring."));
-	}
-	return written;
-}
-
 bool Domain::removeWalletKeyring() {
 	const auto base = BaseGlobalPath() + ComputeWalletKeyringName(_dataName);
 	auto result = true;

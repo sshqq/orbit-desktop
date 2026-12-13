@@ -7,10 +7,11 @@
 cmake_minimum_required(VERSION 3.25...3.31)
 
 # Workaround some linking errors in GCC due to static library order.
-if (POLICY CMP0156)
+# Windows does not need it, and its newer CMake rejects the OLD behavior.
+if (POLICY CMP0156 AND NOT CMAKE_HOST_WIN32)
     cmake_policy(SET CMP0156 OLD)
 endif()
-if (POLICY CMP0179)
+if (POLICY CMP0179 AND NOT CMAKE_HOST_WIN32)
     cmake_policy(SET CMP0179 OLD)
 endif()
 # Newer CMake warns (as a dev error, since configure.sh passes -Werror=dev)
@@ -75,6 +76,7 @@ include(cmake/external/qt/package.cmake)
 set(desktop_app_skip_libs
     glibmm
     variant
+    wallet_engine
 )
 
 add_subdirectory(cmake)

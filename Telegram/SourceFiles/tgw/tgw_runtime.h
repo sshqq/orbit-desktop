@@ -139,7 +139,6 @@ private:
 		bool last,
 		QString text);
 	static void ThemeDone(const std::shared_ptr<Host> &host);
-	static void WalletAvailabilityChanged(not_null<Main::Session*> session);
 	[[nodiscard]] static Runtime *FindVictim();
 	static void TrimKeptPictures();
 
@@ -183,9 +182,6 @@ private:
 		const std::string &data,
 		bool wallet,
 		const twidget::WalletCall *call,
-		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond);
-	void walletCalled(
-		const twidget::WalletCall &call,
 		Fn<void(const twidget::WidgetRequestOutcome &outcome)> respond);
 	void copyRequested(
 		not_null<RendererCore*> renderer,

@@ -36,7 +36,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/widgets/popup_menu.h"
 #include "ui/widgets/shadow.h"
 #include "ui/wrap/vertical_layout.h"
-#include "wallet/wallet_ton_connect_login.h"
 
 #include "styles/style_userpic_button.h"
 #include "styles/style_window.h"
@@ -47,7 +46,6 @@ namespace {
 using AnotherSessionFactory = Fn<not_null<Main::Session*>()>;
 using OnUserChangedCallback = Fn<void(Fn<void(not_null<Main::Session*>)>)>;
 
-constexpr auto kHintedRequestTimeout = 3 * crl::time(1000);
 
 struct SwitchAccountResult {
 	Ui::RpWidget *widget = nullptr;
@@ -455,17 +453,7 @@ void RequestUrl(
 	struct State {
 		base::weak_qptr<Ui::BoxContent> box;
 		AnotherSessionFactory anotherSession = nullptr;
-		QPointer<Ui::VerticalLayout> walletContainer;
-		base::weak_ptr<Wallet::TonConnectLoginSection> wallet;
-		rpl::variable<bool> walletBusy;
 		rpl::variable<bool> reloading;
-		struct Prefetched {
-			base::weak_ptr<Main::Session> session;
-			std::optional<Wallet::TonConnectLoginRequest> login;
-			UserData *bot = nullptr;
-			QStringList matchCodes;
-		};
-		std::optional<Prefetched> prefetched;
 		QString firstMatchCode;
 		bool boxAnswered = false;
 		bool lost = false;
@@ -473,8 +461,7 @@ void RequestUrl(
 		int switchSeq = 0;
 	};
 	const auto requestWrite = request.is_request_write_access();
-	const auto login = Wallet::ParseTonConnectLogin(request);
-	const auto bot = (requestWrite || login)
+	const auto bot = requestWrite
 		? session->data().processUser(request.vbot()).get()
 		: nullptr;
 	const auto requestPhone = request.is_request_phone_number();
@@ -510,17 +497,13 @@ void RequestUrl(
 			MTP_string(url)
 		)).send();
 	};
-	const auto sendAccept = [=](
-			Result result,
-			std::optional<MTPInputTonConnectOauthSession> tonconnect) {
+	const auto sendAccept = [=](Result result) {
 		const auto sharePhone = result.sharePhone;
-		const auto withWallet = tonconnect.has_value();
 		using Flag = MTPmessages_AcceptUrlAuth::Flag;
 		const auto flags = Flag::f_url
 			| (result.allowWrite ? Flag::f_write_allowed : Flag(0))
 			| (sharePhone ? Flag::f_share_phone_number : Flag(0))
-			| (result.matchCode.isEmpty() ? Flag(0) : Flag::f_match_code)
-			| (withWallet ? Flag::f_tonconnect_session : Flag(0));
+			| (result.matchCode.isEmpty() ? Flag(0) : Flag::f_match_code);
 		resolveSession()->api().request(MTPmessages_AcceptUrlAuth(
 			MTP_flags(flags),
 			MTPInputPeer(),
@@ -530,8 +513,7 @@ void RequestUrl(
 			result.matchCode.isEmpty()
 				? MTPstring()
 				: MTP_string(result.matchCode),
-			tonconnect.value_or(
-				MTPInputTonConnectOauthSession()) // tonconnect_session
+			MTPInputTonConnectOauthSession() // tonconnect_session
 		)).done([=](const MTPUrlAuthResult &result) {
 			const auto accepted = result.match(
 			[](const MTPDurlAuthResultAccepted &data) {
@@ -565,10 +547,6 @@ void RequestUrl(
 				.duration = crl::time(4000),
 			});
 		}).fail([=](const MTP::Error &error) {
-			if (withWallet) {
-				LOG(("Wallet Error: messages.acceptUrlAuth "
-					"with a wallet grant failed: %1").arg(error.type()));
-			}
 			const auto domainWrapped = isApp
 				? tr::bold(domain)
 				: tr::link(domain);
@@ -592,17 +570,7 @@ void RequestUrl(
 			finishWithUrl(url, false);
 			return;
 		}
-		const auto wallet = state->wallet.get();
-		if (wallet && wallet->wanted()) {
-			state->boxAnswered = false;
-			wallet->confirm([=](
-					const MTPInputTonConnectOauthSession &tonconnect) {
-				state->boxAnswered = true;
-				sendAccept(result, tonconnect);
-			});
-			return;
-		}
-		sendAccept(result, std::nullopt);
+		sendAccept(result);
 	};
 	const auto browser = qs(request.vbrowser().value_or("Unknown browser"));
 	const auto device = qs(request.vplatform().value_or("Unknown platform"));
@@ -612,45 +580,11 @@ void RequestUrl(
 		state->box = show->show(Box([=](not_null<Ui::GenericBox*> box) {
 			const auto accountResult = box->lifetime().make_state<
 				SwitchAccountResult>(nullptr);
-			const auto prefetched = state->prefetched;
-			const auto prefetchedSession = prefetched
-				? prefetched->session.get()
-				: nullptr;
 			const auto matchCodesShared = box->lifetime().make_state<
-				rpl::variable<QStringList>>(prefetchedSession
-					? prefetched->matchCodes
-					: matchCodes);
+				rpl::variable<QStringList>>(matchCodes);
 			const auto reloadLifetime = box->lifetime().make_state<
 				rpl::lifetime>();
-			const auto buildWallet = [=](
-					not_null<Main::Session*> owner,
-					std::optional<Wallet::TonConnectLoginRequest> walletLogin,
-					UserData *walletBot) {
-				if (!state->walletContainer) {
-					return;
-				}
-				state->walletContainer->clear();
-				state->wallet = nullptr;
-				state->walletBusy = false;
-				if (!walletLogin || !walletBot || resolveSession() != owner) {
-					return;
-				}
-				state->wallet = Wallet::AddTonConnectLoginSection(
-					state->walletContainer,
-					{
-						.session = owner,
-						.show = Main::MakeSessionShow(box->uiShow(), owner),
-						.request = *walletLogin,
-						.botName = Info::Profile::NameValue(walletBot),
-						.busyChanged = [=](bool busy) {
-							state->walletBusy = busy;
-						},
-					});
-			};
 			const auto reloadForSession = [=](not_null<Main::Session*> target) {
-				if (state->walletBusy.current()) {
-					return;
-				}
 				const auto generation = ++state->switchSeq;
 				state->reloading = true;
 				reloadLifetime->destroy();
@@ -676,14 +610,6 @@ void RequestUrl(
 							: UserId();
 						accountResult->updateUserIdHint(newUserId);
 						*matchCodesShared = MatchCodes(data);
-						const auto switched
-							= Wallet::ParseTonConnectLogin(data);
-						buildWallet(
-							target,
-							switched,
-							(switched
-								? target->data().processUser(data.vbot()).get()
-								: nullptr));
 					}, [](const auto &) {});
 				})).fail([=](const MTP::Error &error) {
 					if ((generation != state->switchSeq) || !state->box) {
@@ -703,10 +629,6 @@ void RequestUrl(
 			const auto callback = [=](Result result) {
 				if (state->reloading.current()) {
 					return;
-				} else if (const auto wallet = state->wallet.get()) {
-					if (wallet->busy()) {
-						return;
-					}
 				}
 				state->boxAnswered = true;
 				if (result.matchCode.isEmpty()
@@ -751,9 +673,6 @@ void RequestUrl(
 						});
 				}));
 			};
-			auto walletOwned = object_ptr<Ui::VerticalLayout>(
-				box->verticalLayout());
-			state->walletContainer = walletOwned.data();
 			ShowDetails(
 				box,
 				url,
@@ -780,15 +699,12 @@ void RequestUrl(
 					? (rpl::single(QStringList()) | rpl::type_erased)
 					: matchCodesShared->value()),
 				isApp,
-				std::move(walletOwned),
-				rpl::combine(
-					state->walletBusy.value(),
-					state->reloading.value(),
-					rpl::mappers::_1 || rpl::mappers::_2));
+				nullptr,
+				state->reloading.value());
 
 			*accountResult = AddAccountsMenu(
 				box->verticalLayout(),
-				prefetchedSession ? prefetchedSession->userId() : userIdHint);
+				userIdHint);
 			box->verticalLayout()->widthValue(
 			) | rpl::on_next([=, w = (*accountResult).widget] {
 				w->moveToRight(
@@ -799,21 +715,9 @@ void RequestUrl(
 			(*accountResult).setOnUserChanged(reloadForSession);
 			(*accountResult).setOnUserLost([=] {
 				state->lost = true;
-				buildWallet(session, std::nullopt, nullptr);
 				state->boxAnswered = true;
 				box->uiShow()->hideLayer();
 			});
-			if (prefetchedSession && resolveSession() == prefetchedSession) {
-				buildWallet(
-					prefetchedSession,
-					prefetched->login,
-					prefetched->bot);
-			} else {
-				buildWallet(session, login, bot);
-				if (login && resolveSession() != session) {
-					reloadForSession(resolveSession());
-				}
-			}
 		}));
 		if (const auto strong = state->box.get()) {
 			strong->boxClosing() | rpl::on_next([=] {
@@ -826,76 +730,8 @@ void RequestUrl(
 			requestDecline();
 		}
 	};
-	const auto showAuthBoxPrepared = [=] {
-		if (!login) {
-			showAuthBox();
-			return;
-		}
-		const auto hinted = HintedSession(session, userIdHint);
-		if (hinted == session) {
-			Wallet::PreloadTonConnectLoginWallet(session, showAuthBox);
-			return;
-		}
-		const auto weak = base::make_weak(session);
-		const auto finished = std::make_shared<bool>();
-		const auto finish = [=](std::optional<State::Prefetched> data) {
-			if (std::exchange(*finished, true)) {
-				return;
-			}
-			const auto strong = weak.get();
-			if (!strong) {
-				return;
-			}
-			const auto owner = data ? data->session.get() : nullptr;
-			state->prefetched = std::move(data);
-			if (!owner) {
-				Wallet::PreloadTonConnectLoginWallet(
-					strong,
-					crl::guard(strong, showAuthBox));
-				return;
-			}
-			Wallet::PreloadTonConnectLoginWallet(
-				owner,
-				crl::guard(strong, showAuthBox),
-				[=] {
-					state->prefetched = std::nullopt;
-					if (const auto origin = weak.get()) {
-						Wallet::PreloadTonConnectLoginWallet(
-							origin,
-							crl::guard(origin, showAuthBox));
-					}
-				});
-		};
-		hinted->api().request(
-			UrlAuthRequest(url)
-		).done([=](const MTPUrlAuthResult &result) {
-			result.match([&](const MTPDurlAuthResultRequest &data) {
-				const auto hintedLogin = Wallet::ParseTonConnectLogin(data);
-				finish(State::Prefetched{
-					.session = base::make_weak(hinted),
-					.login = hintedLogin,
-					.bot = (hintedLogin
-						? hinted->data().processUser(data.vbot()).get()
-						: nullptr),
-					.matchCodes = MatchCodes(data),
-				});
-			}, [&](const auto &) {
-				finish(std::nullopt);
-			});
-		}).fail([=](const MTP::Error &error) {
-			if (error.type() != u"URL_EXPIRED"_q) {
-				finish(std::nullopt);
-			} else if (!std::exchange(*finished, true)) {
-				show->showToast(
-					tr::lng_url_auth_phone_toast_bad_expired(tr::now));
-			}
-		}).send();
-		base::call_delayed(kHintedRequestTimeout, [=] {
-			finish(std::nullopt);
-		});
-	};
 	if (!matchCodesFirst || matchCodes.isEmpty()) {
-		showAuthBoxPrepared();
+		showAuthBox();
 		return;
 	}
 	auto matchCodesBox = base::weak_qptr<Ui::BoxContent>();
@@ -922,7 +758,7 @@ void RequestUrl(
 							return;
 						}
 						state->firstMatchCode = std::move(matchCode);
-						showAuthBoxPrepared();
+						showAuthBox();
 					}).fail([=](const MTP::Error &error) {
 						show->showToast((error.type() == u"URL_EXPIRED"_q)
 							? tr::lng_url_auth_phone_toast_bad_expired(

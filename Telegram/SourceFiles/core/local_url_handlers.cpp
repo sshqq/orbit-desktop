@@ -77,8 +77,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "history/history.h"
 #include "history/history_item.h"
 #include "iv/iv_instance.h"
-#include "wallet/wallet_panel.h"
-#include "wallet/wallet_ton_connect_link.h"
 #include "apiwrap.h"
 
 #include "styles/style_chat_helpers.h"
@@ -604,17 +602,6 @@ bool SidebarRequested(const QMap<QString, QString> &params) {
 		&& value != u"0"_q;
 }
 
-bool OpenTonConnectQuery(
-		not_null<Window::SessionController*> controller,
-		const QString &query) {
-	if (const auto link = Wallet::ParseTonConnectLink(query)) {
-		Wallet::OpenTonConnectLink(controller, *link);
-	} else {
-		controller->showToast(tr::lng_wallet_send_link_invalid(tr::now));
-	}
-	return true;
-}
-
 bool ResolveContactToken(
 		Window::SessionController *controller,
 		const Match &match,
@@ -650,25 +637,6 @@ bool ResolveUsernameOrPhone(
 	const auto params = url_parse_params(
 		match->captured(1),
 		qthelp::UrlParamNameTransform::ToLower);
-
-	// A dApp link must not choose the account, so this precedes "acc".
-	if (!params.value(u"domain"_q).compare(
-			u"sendgrams"_q,
-			Qt::CaseInsensitive)) {
-		const auto query = Wallet::TonConnectStartParamQuery(
-			params.value(u"startapp"_q));
-		if (query) {
-			return OpenTonConnectQuery(controller, *query);
-		}
-	}
-
-	// Any parameter, like start or startapp, still goes to the bot.
-	if (params.size() == 1
-		&& Wallet::OpenWalletInsteadOfOldBot(
-			controller,
-			params.value(u"domain"_q))) {
-		return true;
-	}
 
 	if (params.contains(u"acc"_q)) {
 		const auto switched = ApplyAccountIndex(
@@ -1830,28 +1798,6 @@ bool ResolveTonSettings(
 	return true;
 }
 
-bool ResolveSendGrams(
-		Window::SessionController *controller,
-		const Match &match,
-		const QVariant &context) {
-	if (!controller) {
-		return false;
-	}
-	const auto params = url_parse_params(
-		match->captured(1).mid(1),
-		qthelp::UrlParamNameTransform::ToLower);
-	const auto query = Wallet::TonConnectStartParamQuery(
-		params.value(u"startapp"_q));
-	if (query) {
-		return OpenTonConnectQuery(controller, *query);
-	}
-	Wallet::OpenSendGramsLink(
-		controller,
-		params.value(u"to"_q),
-		params.value(u"amount"_q));
-	return true;
-}
-
 bool ResolveOAuth(
 		Window::SessionController *controller,
 		const Match &match,
@@ -2001,10 +1947,6 @@ const std::vector<LocalUrlHandler> &LocalUrlHandlers() {
 			ResolveTonSettings
 		},
 		{
-			u"^sendgrams/?(\\?.+)?(#|$)"_q,
-			ResolveSendGrams
-		},
-		{
 			u"^oauth/?\\?(.+)(#|$)"_q,
 			ResolveOAuth
 		},
@@ -2094,13 +2036,6 @@ QString TryConvertUrlToLocal(QString url) {
 	if (url.size() > 8192) {
 		url = url.mid(0, 8192);
 	}
-	if (url.startsWith(u"tc://"_q, Qt::CaseInsensitive)) {
-		const auto query = url.indexOf('?');
-		return u"orbit://sendgrams?startapp="_q
-			+ Wallet::TonConnectStartParam(
-				(query < 0) ? QString() : url.mid(query + 1));
-	}
-
 	using namespace qthelp;
 	auto matchOptions = RegExOption::CaseInsensitive;
 	auto tonsiteMatch = (url.indexOf(u".ton") >= 0)
@@ -2187,10 +2122,6 @@ QString TryConvertUrlToLocal(QString url) {
 		} else if (const auto callMatch = regex_match(u"^call/([a-zA-Z0-9\\.\\_\\-]+)(\\?|$)"_q, query, matchOptions)) {
 			const auto slug = callMatch->captured(1);
 			return u"orbit://call?slug="_q + slug;
-		} else if (const auto sendGramsMatch = regex_match(u"^sendgrams/?(\\?(.*))?$"_q, query, matchOptions)) {
-			const auto params = sendGramsMatch->captured(2);
-			return u"orbit://sendgrams"_q
-				+ (params.isEmpty() ? QString() : '?' + params);
 		} else if (const auto newbotMatch = regex_match(u"^newbot/([a-zA-Z0-9\\.\\_]+)(/([a-zA-Z0-9\\.\\_]*))?(/?\\?(.+))?$"_q, query, matchOptions)) {
 			const auto manager = newbotMatch->captured(1);
 			const auto username = newbotMatch->captured(3);

@@ -58,10 +58,6 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/empty_userpic.h"
 #include "ui/painter.h"
 #include "ui/vertical_list.h"
-#include "wallet/wallet_collectible_media.h"
-#include "wallet/wallet_content.h"
-#include "wallet/wallet_panel.h"
-#include "wallet/wallet_session.h"
 #include "window/window_session_controller.h"
 #include "styles/style_boxes.h" // peerListSingleRow.
 #include "styles/style_chat.h"
@@ -71,15 +67,12 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "styles/style_info.h" // defaultSubTabs.
 #include "styles/style_layers.h" // boxLabel.
 #include "styles/style_settings.h"
-#include "styles/style_wallet.h"
 
 namespace {
 
 constexpr auto kPlateGroupsPerLine = 4;
-constexpr auto kMovedToWalletToastDuration = 5 * crl::time(1000);
 constexpr auto kTmpPasswordPeriod = 10 * TimeId(60);
 constexpr auto kPasswordStateTimeout = 10 * crl::time(1000);
-constexpr auto kGiftMoveKeepOnProfilePref = "gift_move_keep_on_profile"_cs;
 
 struct ExportOption {
 	object_ptr<Ui::RpWidget> content = { nullptr };
@@ -93,7 +86,6 @@ public:
 		not_null<Window::SessionController*> window,
 		std::shared_ptr<Data::UniqueGift> gift,
 		Data::SavedStarGiftId savedId,
-		bool shownOnProfile,
 		Fn<void(not_null<PeerData*>, Fn<void()>)> choose);
 
 	void init(not_null<PeerListBox*> box);
@@ -115,7 +107,6 @@ private:
 	const not_null<Window::SessionController*> _window;
 	const std::shared_ptr<Data::UniqueGift> _gift;
 	const Data::SavedStarGiftId _giftId;
-	const bool _shownOnProfile = false;
 	const Fn<void(not_null<PeerData*>, Fn<void()>)> _choose;
 	ExportOption _exportOption;
 	QPointer<PeerListBox> _box;
@@ -508,300 +499,12 @@ void ExportOnBlockchain(
 	});
 }
 
-[[nodiscard]] bool ListedGift(
-		const Gram::NftItem &item,
-		const std::shared_ptr<Data::UniqueGift> &gift) {
-	return Wallet::UniqueGiftMatchesAddress(gift, item.address)
-		|| (item.kind == Gram::NftKind::TelegramGift
-			&& !item.key.isEmpty()
-			&& !item.key.compare(gift->slug, Qt::CaseInsensitive));
-}
-
-[[nodiscard]] rpl::producer<TextWithEntities> CollectiblesPathText() {
-	const auto prefixed = [](not_null<const style::IconEmoji*> emoji) {
-		return rpl::map([=](const QString &text) {
-			return Ui::Text::IconEmoji(emoji).append(' ').append(text);
-		});
-	};
-	const auto arrow = Ui::Text::IconEmoji(&st::giftMoveToWalletArrowEmoji);
-	return tr::lng_gift_transfer_to_wallet_path_icons(
-		lt_menu,
-		rpl::single(Ui::Text::IconEmoji(&st::giftMoveToWalletMenuEmoji)),
-		lt_arrow,
-		rpl::single(arrow),
-		lt_money,
-		tr::lng_wallet_menu() | prefixed(&st::giftMoveToWalletMoneyEmoji),
-		lt_arrow_next,
-		rpl::single(arrow),
-		lt_collectibles,
-		tr::lng_wallet_rows_collectibles(
-		) | prefixed(&st::giftMoveToWalletCollectiblesEmoji),
-		tr::marked);
-}
-
-void MoveToWalletBox(
-		not_null<Ui::GenericBox*> box,
-		not_null<Window::SessionController*> window,
-		base::weak_qptr<PeerListBox> chooser,
-		std::shared_ptr<Data::UniqueGift> gift,
-		Data::SavedStarGiftId savedId,
-		bool shownOnProfile) {
-	struct MoveState {
-		rpl::variable<bool> busy;
-		uint64 expectId = 0;
-		bool watching = false;
-		bool withdrawn = false;
-		bool finished = false;
-	};
-	const auto state = std::make_shared<MoveState>();
-	const auto session = &window->session();
-	const auto wallet = &session->wallet();
-	const auto show = window->uiShow();
-	const auto weakSession = base::make_weak(session);
-	const auto weakBox = base::make_weak(box);
-	const auto falseError = MTP::Error::Local(
-		u"STARGIFT_WITHDRAW_FALSE"_q,
-		u"payments.withdrawStarGift returned false"_q);
-
-	wallet->startPolling();
-	box->lifetime().add([=] {
-		if (const auto strong = weakSession.get()) {
-			strong->wallet().stopPolling();
-		}
-	});
-
-	const auto &padding = st::boxPadding;
-	box->setTitle(tr::lng_gift_transfer_to_wallet());
-	box->addRow(object_ptr<Ui::FlatLabel>(
-		box,
-		tr::lng_gift_transfer_to_wallet_text(),
-		st::boxLabel));
-	const auto plate = box->addRow(
-		object_ptr<Ui::SlideWrap<Ui::VerticalLayout>>(
-			box,
-			object_ptr<Ui::VerticalLayout>(box)),
-		style::margins());
-	auto address = rpl::merge(
-		wallet->presenceValue() | rpl::to_empty,
-		wallet->transferWalletIdentityChanges()
-	) | rpl::map([=] {
-		return wallet->addressFriendly(false);
-	}) | rpl::distinct_until_changed();
-	const auto plateShown = [=] {
-		return wallet->presenceValue(
-		) | rpl::map([](Wallet::Presence presence) {
-			return (presence == Wallet::Presence::Unknown)
-				|| (presence == Wallet::Presence::Provisioning)
-				|| (presence == Wallet::Presence::Ready);
-		});
-	};
-	Wallet::AddAddressPlate(
-		plate->entity(),
-		std::move(address),
-		QMargins(
-			padding.left(),
-			st::walletAddressPlateSkip,
-			padding.right(),
-			0),
-		kPlateGroupsPerLine,
-		show,
-		plateShown());
-	plate->toggleOn(plateShown());
-	plate->finishAnimating();
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			tr::lng_gift_transfer_to_wallet_appear(),
-			st::giftMoveToWalletAppear),
-		QMargins(
-			padding.left(),
-			st::walletAddressPlateSkip,
-			padding.right(),
-			0),
-		style::al_justify);
-	box->addRow(
-		object_ptr<Ui::FlatLabel>(
-			box,
-			CollectiblesPathText(),
-			st::giftMoveToWalletPath),
-		QMargins(padding.left(), 0, padding.right(), padding.bottom()),
-		style::al_justify);
-	const auto checkbox = shownOnProfile
-		? box->addRow(
-			object_ptr<Ui::Checkbox>(
-				box,
-				tr::lng_gift_transfer_to_wallet_keep_on_profile(),
-				session->local().readPref<bool>(kGiftMoveKeepOnProfilePref, true),
-				st::defaultBoxCheckbox),
-			st::boxRowPadding + QMargins(0, padding.top(), 0, padding.bottom()))
-		: nullptr;
-	if (checkbox) {
-		checkbox->setAllowTextLines(0);
-	}
-
-	const auto finish = [=](bool keepOnProfile) {
-		if (state->finished) {
-			return;
-		}
-		state->finished = true;
-		state->busy = false;
-		if (keepOnProfile) {
-			session->data().notifyGiftUpdate({
-				.id = savedId,
-				.slug = gift->slug,
-				.action = Data::GiftUpdate::Action::HostChange,
-			});
-		}
-		if (show->valid()) {
-			ShowGiftMovedToast(
-				show,
-				gift->model.document,
-				tr::lng_gift_transfer_to_wallet_done(tr::now, tr::marked),
-				[=] {
-					if (const auto strong = weakSession.get()) {
-						strong->wallet().setCollectiblesTab(true);
-						Wallet::ShowWallet(strong);
-					}
-				});
-		}
-		if (const auto strong = weakBox.get()) {
-			strong->closeBox();
-		}
-		if (const auto strong = chooser.get()) {
-			strong->closeBox();
-		}
-	};
-	const auto disarm = [=] {
-		if (const auto id = base::take(state->expectId)) {
-			wallet->cancelIncomingCollectible(id);
-		}
-		state->watching = false;
-	};
-	const auto arm = [=](bool keepOnProfile) {
-		disarm();
-		state->expectId = wallet->expectIncomingCollectible([=](
-				const Gram::NftItem &item) {
-			return ListedGift(item, gift);
-		}, [=](bool) {
-			state->expectId = 0;
-			state->watching = false;
-			if (state->withdrawn) {
-				finish(keepOnProfile);
-			}
-		});
-		state->watching = (state->expectId != 0);
-	};
-	const auto withdraw = [=](
-			bool keepOnProfile,
-			const QByteArray &tmpPassword,
-			Fn<void()> done,
-			Fn<void(const MTP::Error &)> fail) {
-		state->busy = true;
-		using Flag = MTPpayments_WithdrawStarGift::Flag;
-		arm(keepOnProfile);
-		session->api().request(MTPpayments_WithdrawStarGift(
-			MTP_flags(keepOnProfile ? Flag::f_keep_on_profile : Flag()),
-			Api::InputSavedStarGiftId(savedId, gift),
-			MTP_bytes(tmpPassword)
-		)).done([=](const MTPBool &result) {
-			if (mtpIsTrue(result)) {
-				done();
-				return;
-			}
-			disarm();
-			fail(falseError);
-		}).fail([=](const MTP::Error &error) {
-			disarm();
-			fail(error);
-		}).send();
-	};
-	const auto withdrawn = [=](bool keepOnProfile) {
-		state->withdrawn = true;
-		state->busy = true;
-		if (!keepOnProfile) {
-			session->data().notifyGiftUpdate({
-				.id = savedId,
-				.action = Data::GiftUpdate::Action::Transfer,
-			});
-		}
-		if (!state->watching) {
-			finish(keepOnProfile);
-		}
-	};
-	const auto failed = [=](const MTP::Error &error) {
-		if (!state->withdrawn) {
-			state->busy = false;
-		}
-		if (MTP::IgnoreError(error)) {
-			return;
-		}
-		if (!Ui::ShowGiftErrorToast(show, error)) {
-			show->showToast((error.type() == falseError.type())
-				? Lang::Hard::ServerError()
-				: error.type());
-		}
-	};
-	const auto press = [=] {
-		if (state->busy.current()
-			|| state->finished
-			|| state->withdrawn) {
-			return;
-		}
-		const auto keepOnProfile = checkbox && checkbox->checked();
-		if (checkbox) {
-			session->local().writePref<bool>(
-				kGiftMoveKeepOnProfilePref,
-				keepOnProfile);
-		}
-		state->busy = true;
-		RequestWithGiftPassword(window, box, {
-			.send = [=](
-					const QByteArray &tmpPassword,
-					Fn<void()> done,
-					Fn<void(const MTP::Error &)> fail) {
-				withdraw(
-					keepOnProfile,
-					tmpPassword,
-					std::move(done),
-					std::move(fail));
-			},
-			.succeeded = [=] { withdrawn(keepOnProfile); },
-			.failed = failed,
-			.dismissed = [=] {
-				if (!state->withdrawn) {
-					state->busy = false;
-				}
-			},
-		});
-	};
-
-	const auto move = box->addButton(
-		tr::lng_gift_transfer_to_wallet_button(),
-		press).data();
-	box->addButton(tr::lng_cancel(), [=] {
-		box->closeBox();
-	});
-	const auto loading = Info::Statistics::InfiniteRadialAnimationWidget(
-		move,
-		move->height() / 2,
-		&st::editStickerSetNameLoading);
-	Info::Statistics::AddChildToWidgetCenter(move, loading);
-	loading->showOn(state->busy.value());
-	state->busy.value() | rpl::on_next([=](bool busy) {
-		move->setTextFgOverride(busy
-			? std::make_optional(QColor(Qt::transparent))
-			: std::optional<QColor>());
-	}, move->lifetime());
-}
-
 [[nodiscard]] ExportOption MakeExportOption(
 		not_null<Window::SessionController*> window,
 		not_null<PeerListBox*> box,
 		std::shared_ptr<Data::UniqueGift> gift,
 		Data::SavedStarGiftId giftId,
-		TimeId when,
-		bool toWallet,
-		bool shownOnProfile) {
+		TimeId when) {
 	struct State {
 		bool exporting = false;
 	};
@@ -811,16 +514,6 @@ void MoveToWalletBox(
 		const auto left = (when > now) ? (when - now) : 0;
 		const auto hours = left ? std::max((left + 1800) / 3600, 1) : 0;
 		if (!hours) {
-			if (toWallet) {
-				window->show(Box(
-					MoveToWalletBox,
-					window,
-					weak,
-					gift,
-					giftId,
-					shownOnProfile));
-				return;
-			}
 			const auto state = std::make_shared<State>();
 			const auto confirmed = [=](
 					not_null<Ui::GenericBox*> confirmation) {
@@ -865,9 +558,8 @@ void MoveToWalletBox(
 
 	class ExportRow final : public PeerListRow {
 	public:
-		ExportRow(TimeId when, bool toWallet)
-		: PeerListRow(Data::FakePeerIdForJustName("ton-export").value)
-		, _toWallet(toWallet) {
+		ExportRow(TimeId when)
+		: PeerListRow(Data::FakePeerIdForJustName("ton-export").value) {
 			const auto now = base::unixtime::now();
 			_available = (when <= now);
 			if (const auto left = when - now; left > 0) {
@@ -886,33 +578,20 @@ void MoveToWalletBox(
 		}
 
 		QString generateName() override {
-			return _toWallet
-				? tr::lng_gift_transfer_to_wallet(tr::now)
-				: tr::lng_gift_transfer_via_blockchain(tr::now);
+			return tr::lng_gift_transfer_via_blockchain(tr::now);
 		}
 		QString generateShortName() override {
 			return generateName();
 		}
 		auto generatePaintUserpicCallback(bool forceRound)
 		-> PaintRoundImageCallback override {
-			const auto toWallet = _toWallet;
 			return [=](
 					Painter &p,
 					int x,
 					int y,
 					int outerWidth,
 					int size) mutable {
-				if (toWallet) {
-					PaintGiftMoveUserpic(
-						p,
-						x,
-						y,
-						outerWidth,
-						size,
-						st::giftMoveToWalletUserpic);
-				} else {
-					Ui::EmptyUserpic::PaintCurrency(p, x, y, outerWidth, size);
-				}
+				Ui::EmptyUserpic::PaintCurrency(p, x, y, outerWidth, size);
 			};
 		}
 
@@ -926,7 +605,6 @@ void MoveToWalletBox(
 
 	private:
 		mutable style::PeerListItem _st;
-		bool _toWallet = false;
 		bool _available = false;
 
 	};
@@ -936,17 +614,15 @@ void MoveToWalletBox(
 		ExportController(
 			not_null<Main::Session*> session,
 			TimeId when,
-			bool toWallet,
 			Fn<void()> activate)
 		: _session(session)
 		, _when(when)
-		, _toWallet(toWallet)
 		, _activate(std::move(activate)) {
 		}
 
 		void prepare() override {
 			delegate()->peerListAppendRow(
-				std::make_unique<ExportRow>(_when, _toWallet));
+				std::make_unique<ExportRow>(_when));
 			delegate()->peerListRefreshRows();
 		}
 		void loadMoreRows() override {
@@ -961,7 +637,6 @@ void MoveToWalletBox(
 	private:
 		const not_null<Main::Session*> _session;
 		TimeId _when = 0;
-		bool _toWallet = false;
 		Fn<void()> _activate;
 
 	};
@@ -976,7 +651,7 @@ void MoveToWalletBox(
 	>();
 	const auto controller = container->lifetime().make_state<
 		ExportController
-	>(&window->session(), when, toWallet, activate);
+	>(&window->session(), when, activate);
 	controller->setStyleOverrides(&st::peerListSingleRow);
 	const auto content = container->add(object_ptr<PeerListContent>(
 		container,
@@ -1025,13 +700,11 @@ Controller::Controller(
 	not_null<Window::SessionController*> window,
 	std::shared_ptr<Data::UniqueGift> gift,
 	Data::SavedStarGiftId giftId,
-	bool shownOnProfile,
 	Fn<void(not_null<PeerData*>, Fn<void()>)> choose)
 : ContactsBoxController(&window->session())
 , _window(window)
 , _gift(std::move(gift))
 , _giftId(giftId)
-, _shownOnProfile(shownOnProfile)
 , _choose(std::move(choose)) {
 	if (_gift->exportAt) {
 		setStyleOverrides(&st::peerListSmallSkips);
@@ -1046,9 +719,7 @@ void Controller::init(not_null<PeerListBox*> box) {
 			box,
 			_gift,
 			_giftId,
-			when,
-			_window->session().appConfig().walletAvailable(),
-			_shownOnProfile);
+			when);
 		delegate()->peerListSetAboveWidget(std::move(_exportOption.content));
 		delegate()->peerListRefreshRows();
 	}
@@ -1435,78 +1106,6 @@ base::weak_qptr<Ui::GenericBox> ShowBuyResaleGiftConfirm(
 
 } // namespace
 
-void PaintGiftMoveUserpic(
-		Painter &p,
-		int x,
-		int y,
-		int outerWidth,
-		int size,
-		const style::icon &icon) {
-	x = style::RightToLeft() ? (outerWidth - x - size) : x;
-
-	auto bg = QLinearGradient(x, y, x, y + size);
-	bg.setStops({
-		{ 0., st::historyPeerSavedMessagesBg->c },
-		{ 1., st::historyPeerSavedMessagesBg2->c }
-	});
-	PainterHighQualityEnabler hq(p);
-	p.setBrush(bg);
-	p.setPen(Qt::NoPen);
-	p.drawEllipse(x, y, size, size);
-
-	icon.paintInCenter(p, QRect(x, y, size, size));
-}
-
-void ShowGiftMovedToast(
-		std::shared_ptr<Ui::Show> show,
-		not_null<DocumentData*> sticker,
-		TextWithEntities text,
-		Fn<void()> view) {
-	const auto &st = st::historyPremiumToast;
-	const auto &viewSt = st::historyPremiumViewSet;
-	const auto label = tr::lng_gift_transfer_to_wallet_view(tr::now);
-	const auto side = Ui::Emoji::GetCustomSizeLarge();
-	const auto rightSkip = viewSt.style.font->width(label)
-		- viewSt.width
-		- st.padding.right();
-	const auto weak = show->showToast(Ui::Toast::Config{
-		.text = std::move(text),
-		.iconContent = Ui::MakeCustomEmojiToastIcon(
-			&sticker->session(),
-			sticker->id,
-			QSize(side, side)),
-		.padding = rpl::single(QMargins(0, 0, rightSkip, 0)),
-		.st = &st,
-		.acceptinput = true,
-		.duration = kMovedToWalletToastDuration,
-	});
-	const auto strong = weak.get();
-	if (!strong) {
-		return;
-	}
-	const auto widget = strong->widget();
-	const auto button = Ui::CreateChild<Ui::RoundButton>(
-		widget.get(),
-		tr::lng_gift_transfer_to_wallet_view(),
-		viewSt);
-	button->show();
-	button->setClickedCallback([=] {
-		if (const auto strong = weak.get()) {
-			strong->hideAnimated();
-		}
-		view();
-	});
-	rpl::combine(
-		widget->sizeValue(),
-		button->sizeValue()
-	) | rpl::on_next([=](QSize outer, QSize inner) {
-		button->moveToRight(
-			0,
-			(outer.height() - inner.height()) / 2,
-			outer.width());
-	}, widget->lifetime());
-}
-
 void ShowTransferToBox(
 		not_null<Window::SessionController*> controller,
 		not_null<PeerData*> peer,
@@ -1592,8 +1191,7 @@ void ShowTransferToBox(
 void ShowTransferGiftBox(
 		not_null<Window::SessionController*> window,
 		std::shared_ptr<Data::UniqueGift> gift,
-		Data::SavedStarGiftId savedId,
-		bool shownOnProfile) {
+		Data::SavedStarGiftId savedId) {
 	if (ShowTransferGiftLater(window->uiShow(), gift)) {
 		return;
 	}
@@ -1601,7 +1199,6 @@ void ShowTransferGiftBox(
 		window,
 		gift,
 		savedId,
-		shownOnProfile,
 		[=](not_null<PeerData*> peer, Fn<void()> done) {
 			ShowTransferToBox(window, peer, gift, savedId, done);
 		});

@@ -23,7 +23,6 @@ class Forum;
 class Thread;
 struct BotCommand;
 struct BusinessDetails;
-struct WalletCard;
 } // namespace Data
 
 namespace Api {
@@ -252,8 +251,6 @@ public:
 	[[nodiscard]] const std::vector<QString> &usernames() const;
 	[[nodiscard]] bool isUsernameEditable(QString username) const;
 
-	[[nodiscard]] bool isOldWalletBot() const;
-
 	void setBotVerifyDetails(Ui::BotVerifyDetails details);
 	void setBotVerifyDetailsIcon(DocumentId iconId);
 	[[nodiscard]] Ui::BotVerifyDetails *botVerifyDetails() const {
@@ -298,9 +295,6 @@ public:
 	// never a nullopt: answers come from wallet.getUserAddresses.
 	[[nodiscard]] const std::optional<QString> &gramAddress() const;
 	void setGramAddress(QString address);
-
-	[[nodiscard]] const Data::WalletCard *walletCard() const;
-	void setWalletCard(std::optional<Data::WalletCard> card);
 
 	[[nodiscard]] bool hasActiveStories() const;
 	[[nodiscard]] bool hasUnreadStories() const;
@@ -365,7 +359,6 @@ private:
 	QString _phone;
 	std::optional<QString> _gramAddress;
 	std::unique_ptr<Ui::BotVerifyDetails> _botVerifyDetails;
-	std::unique_ptr<Data::WalletCard> _walletCard;
 	Data::StarsRating _starsRating;
 
 	ChannelId _personalChannelId = 0;

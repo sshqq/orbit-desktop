@@ -80,10 +80,6 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - Paths: `SourceFiles/iv/iv_rich_page*`, `SourceFiles/iv/iv_rich_message_serializer*`, `SourceFiles/iv/markdown/iv_markdown_document*`, `SourceFiles/iv/markdown/iv_markdown_parse*`, `SourceFiles/iv/markdown/iv_markdown_prepare*`, `SourceFiles/iv/markdown/iv_markdown_math*`, `SourceFiles/iv/markdown/iv_markdown_microtex*`, `SourceFiles/iv/markdown/iv_markdown_common*`
 - The `RichPage` model behind Instant View and rich messages with its MTProto serializer, Markdown parsing with math and MicroTeX measurement, and preparing Markdown or RichPage into a render document. It must not paint. Today it also rasterizes formulas in `RenderWithMicrotex` (`iv_markdown_microtex.cpp`); that belongs in `iv/article`, while measurement stays here.
 
-### wallet/core — TON wallet state, keys and transport
-- Paths: `SourceFiles/wallet/wallet_engine*`, `SourceFiles/wallet/wallet_session*`, `SourceFiles/wallet/wallet_api*`, `SourceFiles/wallet/wallet_stream*`, `SourceFiles/wallet/wallet_rates*`, `SourceFiles/wallet/wallet_fiat*`, `SourceFiles/wallet/wallet_onramp*`, `SourceFiles/wallet/wallet_transfer_*`, `SourceFiles/wallet/wallet_user_addresses*`, `SourceFiles/wallet/wallet_own_card*`, `SourceFiles/wallet/wallet_address*`, `SourceFiles/wallet/wallet_vault*`, `SourceFiles/wallet/wallet_custody*`, `SourceFiles/wallet/wallet_unlock*`, `SourceFiles/wallet/wallet_key_protection*`, `SourceFiles/wallet/wallet_phrase_shares*`, `SourceFiles/gram/`
-- `Wallet::Session` with balance, history and sends, the engine host, toncenter transport and streaming, rates and on-ramp, the transfer store and its chat service messages, the own card's stickers shown and saved through `wallet.setCardStickers`, the key vault with unlock and protection, and the pure `td_gram` codecs. `Main::Session`, `Data::Session` and `api_updates` reach into it; it must not own panels or boxes. Today it also builds the passcode, unlock and key-protection boxes in `wallet_unlock` and `wallet_key_protection`; those belong in `wallet/ui`.
-
 ## Network and storage
 
 ### api — Telegram API requests
@@ -358,7 +354,7 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - Paths: `SourceFiles/calls/group/`, `SourceFiles/media/view/media_view_video_stream*`
 - Group calls, video chats, RTMP streams and conferences: the `GroupCall` model with participants, video, screen sharing and encryption, the panel, members and viewport, in-call messages and paid reactions, invite, join-as, settings and recording boxes, and the live stream inside the media viewer.
 
-## Features: Instant View and wallet
+## Features: Instant View
 
 ### iv — Instant View windows
 - Paths: `SourceFiles/iv/`, `SourceFiles/iv/markdown/iv_markdown_controller*`
@@ -372,14 +368,6 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 - Paths: `SourceFiles/iv/editor/iv_editor_session*`, `SourceFiles/iv/editor/iv_editor_box*`, `SourceFiles/iv/editor/iv_editor_window*`, `SourceFiles/iv/editor/iv_editor_toolbar_pill*`
 - The compose and edit box with its toolbar and standalone window, compose threads and draft autosave, attachment upload, premium and paid-message gates, and sending or editing rich messages through the API.
 
-### wallet/ton-connect — TON Connect
-- Paths: `SourceFiles/wallet/wallet_ton_connect*`
-- dApp sessions over Telegram's API, link parsing, connect and request approval boxes, transfer emulation previews, sign-data and recovery of in-flight requests.
-
-### wallet/ui — wallet panel
-- Paths: `SourceFiles/wallet/`
-- The card and balance, history, send and receive, collectible transfers, transaction details, collectibles, phrase backup, import and rotation, currency choice and the visuals reused by the chat transfer bubble. It must not own wallet state, keys or transport.
-
 ## Platform
 
 ### platform — OS integration
@@ -391,4 +379,4 @@ This atlas divides Telegram Desktop's sources into named areas, ordered from fou
 ### test — test tooling
 - Paths: `SourceFiles/test/`, `SourceFiles/tests/`
 - Start with the short `test/README.md`; helper contracts and task-specific guides live under `test/docs/`. New or changed helper documentation follows `test/docs/adding-helpers.md`.
-- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures, wallet fixtures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `data_document.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp` and `tgw_runtime.cpp` call directly; those belong behind seams owned by the calling areas.
+- The `-testagent` harness (scenario runner, evidence log, session and RPC fixtures, widget probes and pixel captures and the secrecy scan) and the standalone unit tests for the text engine and the updater. The harness is compiled in Debug and, with the `TDESKTOP_RELEASE_TEST_HARNESS` CMake option, in Release. Product code must not depend on it. Today it also exposes hooks that `core/application.cpp`, `data_document.cpp`, `mtp_instance.cpp`, `platform_file_utilities.cpp` and `tgw_runtime.cpp` call directly; those belong behind seams owned by the calling areas.

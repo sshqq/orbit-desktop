@@ -488,23 +488,18 @@ parts:
     rust-channel: 1.96.1
     override-build: |
       cargo init --lib --vcs none --name tdesktop_rust
-      printf 'pub use ::tlottie;\npub use ::wallet_engine;\n' > src/lib.rs
+      printf 'pub use ::tlottie;\n' > src/lib.rs
       cargo add --path ../../tlottie/src --features c-api
-      cargo add --path ../../wallet-engine/src
       cargo rustc --lib --release \
-        --crate-type staticlib --crate-type cdylib \
+        --crate-type staticlib \
         -- --print native-static-libs
       LIBDIR="$CRAFT_PART_INSTALL/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR"
       INCLUDEDIR="$CRAFT_PART_INSTALL/usr/include"
-      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie" "$INCLUDEDIR/wallet_engine"
+      mkdir -p "$LIBDIR" "$INCLUDEDIR/tlottie"
       objcopy --strip-debug target/release/libtdesktop_rust.a "$LIBDIR/libtdesktop_rust.a"
       cp ../../tlottie/src/include/tlottie.h "$INCLUDEDIR/tlottie/tlottie.h"
-      cargo run --manifest-path ../../wallet-engine/src/bindgen/cpp/bindgen/Cargo.toml --locked -- \
-        --library --out-dir "$INCLUDEDIR/wallet_engine" \
-        target/release/libtdesktop_rust.so
     after:
       - tlottie
-      - wallet-engine
     prime: [-./*]
 
   tlottie:
@@ -513,18 +508,6 @@ parts:
     source-commit: 92df98dc209bc39b1e567ec74a8c86a0af5239de
     plugin: nil
     prime: [-./*]
-
-  wallet-engine:
-    source: https://github.com/i582/wallet-engine.git
-    source-depth: 1
-    source-commit: e59e0d89d7ee90c388bf36e3334c5b276f396697
-    plugin: nil
-    override-pull: |
-      craftctl default
-      git apply "$CRAFT_STAGE/patches/wallet-engine.patch"
-    prime: [-./*]
-    after:
-      - patches
 
   webrtc:
     source: https://github.com/desktop-app/tg_owt.git
